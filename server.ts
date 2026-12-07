@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -3126,20 +3127,169 @@ Return ONLY valid JSON.
     }
   });
 
+  const GITHUB_CONFIG_FILE = path.join(process.cwd(), "data", "github_config.json");
+
+  interface StoredGitHubConfig {
+    token: string;
+    owner: string;
+    repo: string;
+    branch: string;
+    updatedAt?: string;
+  }
+
+  const sanitizeTokenString = (raw?: string): string => {
+    return String(raw || "")
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .replace(/^(?:Bearer|token)\s+/i, "")
+      .replace(/[\s\u200B-\u200D\uFEFF]/g, "");
+  };
+
+  function loadGitHubConfig(): StoredGitHubConfig {
+    const envToken = sanitizeTokenString(process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "");
+    const envOwner = (process.env.GITHUB_OWNER || "web310").trim();
+    const envRepo = (process.env.GITHUB_REPO || "canaan20260817002").trim();
+    const envBranch = (process.env.GITHUB_BRANCH || "main").trim();
+
+    try {
+      if (fs.existsSync(GITHUB_CONFIG_FILE)) {
+        const raw = fs.readFileSync(GITHUB_CONFIG_FILE, "utf-8");
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          return {
+            token: sanitizeTokenString(parsed.token) || envToken,
+            owner: (parsed.owner || envOwner).trim(),
+            repo: (parsed.repo || envRepo).trim(),
+            branch: (parsed.branch || envBranch).trim(),
+            updatedAt: parsed.updatedAt
+          };
+        }
+      }
+    } catch (e) {
+      console.warn("Notice: reading github_config.json:", e);
+    }
+
+    return {
+      token: envToken,
+      owner: envOwner,
+      repo: envRepo,
+      branch: envBranch
+    };
+  }
+
+  function saveGitHubConfig(partial: Partial<StoredGitHubConfig>): StoredGitHubConfig {
+    const existing = loadGitHubConfig();
+    const dataDir = path.join(process.cwd(), "data");
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    const cleanIncomingToken = partial.token !== undefined ? sanitizeTokenString(partial.token) : "";
+    const merged: StoredGitHubConfig = {
+      token: cleanIncomingToken || existing.token,
+      owner: (partial.owner !== undefined ? partial.owner : existing.owner).trim() || "web310",
+      repo: (partial.repo !== undefined ? partial.repo : existing.repo).trim() || "canaan20260817002",
+      branch: (partial.branch !== undefined ? partial.branch : existing.branch).trim() || "main",
+      updatedAt: new Date().toISOString()
+    };
+    fs.writeFileSync(GITHUB_CONFIG_FILE, JSON.stringify(merged, null, 2), "utf-8");
+    return merged;
+  }
+
+  const normalizeGitHubToken = (rawToken?: string): string => {
+    const direct = sanitizeTokenString(rawToken);
+    if (direct) return direct;
+    return loadGitHubConfig().token;
+  };
+
+  app.get("/api/github/config", (_req: express.Request, res: express.Response) => {
+    const cfg = loadGitHubConfig();
+    return res.json({
+      hasServerToken: Boolean(cfg.token),
+      owner: cfg.owner,
+      repo: cfg.repo,
+      branch: cfg.branch,
+      updatedAt: cfg.updatedAt
+    });
+  });
+
+  app.post("/api/github/config", (req: express.Request, res: express.Response) => {
+    try {
+      const { token, owner, repo, branch } = req.body || {};
+      const saved = saveGitHubConfig({ token, owner, repo, branch });
+      return res.json({
+        success: true,
+        hasServerToken: Boolean(saved.token),
+        owner: saved.owner,
+        repo: saved.repo,
+        branch: saved.branch,
+        updatedAt: saved.updatedAt
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message || "Failed to save GitHub config" });
+    }
+  });
+
+  const githubFetchWithAuth = async (url: string, rawToken: string, init: RequestInit = {}) => {
+    const cleanToken = normalizeGitHubToken(rawToken);
+    const buildHeaders = (scheme: "Bearer" | "token") => ({
+      ...(init.headers as Record<string, string> | undefined),
+      Authorization: `${scheme} ${cleanToken}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "CanaanChurchApp/1.0"
+    });
+
+    let response = await fetch(url, { ...init, headers: buildHeaders("Bearer") });
+    if (response.status === 401 && cleanToken) {
+      response = await fetch(url, { ...init, headers: buildHeaders("token") });
+    }
+    return response;
+  };
+
   // Backend endpoint to sync ALL church data directly to GitHub repo
   app.post("/api/github/sync-all", async (req: express.Request, res: express.Response) => {
     try {
-      const { token, owner, repo, branch, data, commitMessage } = req.body;
+      const { token, owner: rawOwner, repo: rawRepo, branch, data, commitMessage } = req.body;
+      const cfg = loadGitHubConfig();
+      const owner = (rawOwner || cfg.owner || "web310").trim();
+      const repo = (rawRepo || cfg.repo || "canaan20260817002").trim();
+      const cleanToken = normalizeGitHubToken(token);
 
-      if (!token) {
+      if (!cleanToken) {
         return res.status(400).json({ error: "GitHub Personal Access Token is required" });
       }
       if (!owner || !repo) {
         return res.status(400).json({ error: "Repository owner and repo name are required" });
       }
 
-      const activeBranch = branch || "main";
-      const sermonsList = Array.isArray(data?.sermons) ? data.sermons : inMemorySermons;
+      const activeBranch = branch || cfg.branch || "main";
+
+      // Pre-validate GitHub Token & Repository Access before processing files
+      const preCheckRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}`, cleanToken);
+      if (!preCheckRes.ok) {
+        const errJson: any = await preCheckRes.json().catch(() => ({}));
+        const errMsg = errJson.message || `GitHub error (${preCheckRes.status})`;
+        if (preCheckRes.status === 401) {
+          return res.status(401).json({
+            error: "GitHub 身份驗證失敗 (401 Bad credentials)。請確認您的 Personal Access Token 是否正確、未含多餘空白或引號，且尚未過期。"
+          });
+        }
+        if (preCheckRes.status === 403 || errMsg.includes("Resource not accessible")) {
+          return res.status(403).json({
+            error: `GitHub 權限不足 (403 Forbidden: Resource not accessible)。請確認 Token 具備對倉庫「${owner}/${repo}」的寫入權限（Classic PAT 需勾選 repo；Fine-grained PAT 需開放 Contents: Read & Write）。`
+          });
+        }
+        if (preCheckRes.status === 404) {
+          return res.status(404).json({
+            error: `找不到倉庫「${owner}/${repo}」(404 Not Found)。請檢查倉庫名稱或確認 Token 有權存取此倉庫。`
+          });
+        }
+        return res.status(preCheckRes.status).json({ error: errMsg });
+      }
+
+      const sermonsList = sanitizeAndLimitSermonsBackend(
+        Array.isArray(data?.sermons) ? data.sermons : inMemorySermons
+      );
       const eventsList = Array.isArray(data?.events) ? data.events : inMemoryEvents;
       const photosList = Array.isArray(data?.photos) ? data.photos : [];
       const categoriesList = Array.isArray(data?.categories) ? data.categories : [];
@@ -3149,8 +3299,7 @@ Return ONLY valid JSON.
 
       // Update in-memory sermons
       if (Array.isArray(data?.sermons)) {
-        inMemorySermons = data.sermons;
-        persistSermonsToFile(data.sermons);
+        inMemorySermons = persistSermonsToFile(sermonsList);
       }
 
       // Update in-memory events
@@ -3192,92 +3341,10 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
 export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList, null, 2)};
 `;
 
-      const sermonStorageTs = `import { Sermon } from '../types';
-import * as SermonsData from '../data/sermonsData';
-
-export const INITIAL_SERMONS: Sermon[] = 
-  (SermonsData as any).SERMON_CONTENT_LIST || 
-  (SermonsData as any).INITIAL_SERMONS || 
-  (SermonsData as any).RECENT_SERMONS || 
-  [];
-
-export const SERMON_CONTENT_LIST: Sermon[] = INITIAL_SERMONS;
-
-export const SERMONS_DATA_VERSION: string = 
-  (SermonsData as any).SERMONS_DATA_VERSION || 
-  \`v-\${INITIAL_SERMONS.length}-\${INITIAL_SERMONS[0]?.date || 'master'}\`;
-
-/**
- * Generate a deterministic fingerprint of the compiled master sermons.
- * Any change in titles, dates, speakers, scriptures, passcodes, video/audio visibility or count in code triggers an immediate refresh.
- */
-export function getMasterDataFingerprint(): string {
-  try {
-    return \`\${SERMONS_DATA_VERSION}::\` + INITIAL_SERMONS.map(s => 
-      \`\${s.id}:\${s.date}:\${s.titleZh}:\${s.speakerZh}:\${s.videoUrl || ''}:\${s.videoPasscode || ''}:\${s.showVideo !== false}:\${s.showAudio !== false}\`
-    ).join('|');
-  } catch {
-    return \`\${SERMONS_DATA_VERSION}::\${INITIAL_SERMONS.length}\`;
-  }
-}
-
-/**
- * Authoritative sermon loader.
- * Validates cache against compiled master version and fingerprint.
- * Guarantees that any turned-off visibility flags (showVideo: false, showAudio: false) in the
- * deployed master take immediate effect across all deployment environments (Cloudflare Pages, GitHub).
- */
-export function loadAndSyncSermons(): Sermon[] {
-  try {
-    const currentFingerprint = getMasterDataFingerprint();
-    const cachedFingerprint = localStorage.getItem('canaan_sermons_master_fingerprint');
-    const cachedVersion = localStorage.getItem('canaan_sermons_data_version');
-    const saved = localStorage.getItem('canaan_sermons_data');
-
-    if (!saved || cachedFingerprint !== currentFingerprint || cachedVersion !== SERMONS_DATA_VERSION) {
-      const list = [...INITIAL_SERMONS].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-      try {
-        localStorage.setItem('canaan_sermons_data', JSON.stringify(list));
-        localStorage.setItem('canaan_sermons_master_fingerprint', currentFingerprint);
-        localStorage.setItem('canaan_sermons_data_version', SERMONS_DATA_VERSION);
-      } catch {}
-      return list;
-    }
-
-    const parsed: Sermon[] = JSON.parse(saved);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      const reconciled = parsed.map(s => {
-        const master = INITIAL_SERMONS.find(m => m.id === s.id || m.date === s.date);
-        if (master) {
-          return {
-            ...s,
-            showVideo: master.showVideo === false ? false : s.showVideo,
-            showAudio: master.showAudio === false ? false : s.showAudio
-          };
-        }
-        return s;
-      });
-      return reconciled;
-    }
-  } catch (e) {
-    // ignore
-  }
-  return [...INITIAL_SERMONS].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-}
-
-/**
- * Force reset cache to the latest deployed INITIAL_SERMONS version.
- */
-export function resetSermonsToDeployedMaster(): Sermon[] {
-  const list = [...INITIAL_SERMONS].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  try {
-    localStorage.setItem('canaan_sermons_data', JSON.stringify(list));
-    localStorage.setItem('canaan_sermons_master_fingerprint', getMasterDataFingerprint());
-    localStorage.setItem('canaan_sermons_data_version', SERMONS_DATA_VERSION);
-  } catch {}
-  return list;
-}
-`;
+      const sermonStoragePath = path.join(process.cwd(), "src", "utils", "sermonStorage.ts");
+      const sermonStorageTs = fs.existsSync(sermonStoragePath)
+        ? fs.readFileSync(sermonStoragePath, "utf-8")
+        : "";
 
       const galleryTs = `import { GalleryPhoto, GalleryCategory, GoogleAlbum } from '../types';
 import choirImg from '../assets/images/canaan_worship_choir_1786671374150.jpg';
@@ -3466,9 +3533,12 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
       const annualReadingPath = path.join(process.cwd(), "src", "data", "annualBibleReading.ts");
       const dailyDevotionPath = path.join(process.cwd(), "src", "data", "dailyDevotionData.ts");
 
+      const cloudflareSermonsPath = path.join(process.cwd(), "functions", "api", "sermons.js");
+
       const files = [
         { path: "src/data/sermonsData.ts", content: sermonsTs },
-        { path: "src/utils/sermonStorage.ts", content: sermonStorageTs },
+        ...(sermonStorageTs ? [{ path: "src/utils/sermonStorage.ts", content: sermonStorageTs }] : []),
+        ...(fs.existsSync(cloudflareSermonsPath) ? [{ path: "functions/api/sermons.js", content: fs.readFileSync(cloudflareSermonsPath, "utf-8") }] : []),
         { path: "src/data/eventsData.ts", content: eventsTs },
         { path: "src/data/galleryData.ts", content: galleryTs },
         { path: "src/data/bulletinData.ts", content: bulletinTs },
@@ -3488,13 +3558,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
         // Fetch current sha
         let fileSha: string | undefined = undefined;
         try {
-          const getRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}?ref=${activeBranch}`, {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              Accept: "application/vnd.github+json",
-              "User-Agent": "CanaanChurchApp/1.0"
-            }
-          });
+          const getRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}?ref=${activeBranch}`, cleanToken);
           if (getRes.ok) {
             const info: any = await getRes.json();
             fileSha = info.sha;
@@ -3504,13 +3568,10 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
         }
 
         const base64Content = Buffer.from(f.content, "utf-8").toString("base64");
-        const putRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}`, {
+        let putResult = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}`, cleanToken, {
           method: "PUT",
           headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/vnd.github+json",
-            "Content-Type": "application/json",
-            "User-Agent": "CanaanChurchApp/1.0"
+            "Content-Type": "application/json"
           },
           body: JSON.stringify({
             message: defaultMsg,
@@ -3520,31 +3581,21 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
           })
         });
 
-        let putResult = putRes;
         if (putResult.status === 409) {
           // 409 Conflict: Refetch latest sha and retry once
           let retrySha: string | undefined = undefined;
           try {
-            const retryGet = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}?ref=${activeBranch}&_nocache=${Date.now()}`, {
-              headers: {
-                Authorization: `Bearer ${token}`,
-                Accept: "application/vnd.github+json",
-                "User-Agent": "CanaanChurchApp/1.0"
-              }
-            });
+            const retryGet = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}?ref=${activeBranch}&_nocache=${Date.now()}`, cleanToken);
             if (retryGet.ok) {
               const retryInfo: any = await retryGet.json();
               retrySha = retryInfo.sha;
             }
           } catch {}
 
-          putResult = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}`, {
+          putResult = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}`, cleanToken, {
             method: "PUT",
             headers: {
-              Authorization: `Bearer ${token}`,
-              Accept: "application/vnd.github+json",
-              "Content-Type": "application/json",
-              "User-Agent": "CanaanChurchApp/1.0"
+              "Content-Type": "application/json"
             },
             body: JSON.stringify({
               message: defaultMsg,
@@ -3607,24 +3658,24 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
   app.post("/api/github/test-token", async (req: express.Request, res: express.Response) => {
     try {
       const { token, owner, repo, branch } = req.body;
-      if (!token) return res.status(400).json({ error: "Token is required" });
-      const targetOwner = owner || "canaannewlife";
-      const targetRepo = repo || "canaan-shin-sheng-church";
-      const targetBranch = branch || "main";
+      const cfg = loadGitHubConfig();
+      const cleanToken = normalizeGitHubToken(token);
+      if (!cleanToken) return res.status(400).json({ valid: false, error: "Token is required" });
+      const targetOwner = owner || cfg.owner || "web310";
+      const targetRepo = repo || cfg.repo || "canaan20260817002";
+      const targetBranch = branch || cfg.branch || "main";
 
-      const repoRes = await fetch(`https://api.github.com/repos/${targetOwner}/${targetRepo}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "User-Agent": "CanaanChurchApp/1.0"
-        }
-      });
+      const repoRes = await githubFetchWithAuth(`https://api.github.com/repos/${targetOwner}/${targetRepo}`, cleanToken);
 
       if (!repoRes.ok) {
         const errJson: any = await repoRes.json().catch(() => ({}));
+        const errMessage =
+          repoRes.status === 401
+            ? "Token 無效或過期 (401 Bad credentials)。請確認您的 PAT 是否正確且尚未過期。"
+            : (errJson.message || `GitHub error (${repoRes.status})`);
         return res.status(repoRes.status).json({
           valid: false,
-          error: errJson.message || `GitHub error (${repoRes.status})`
+          error: errMessage
         });
       }
 
@@ -3632,13 +3683,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
       const permissions = repoInfo.permissions || {};
 
       // Check branch
-      const branchRes = await fetch(`https://api.github.com/repos/${targetOwner}/${targetRepo}/branches/${targetBranch}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "User-Agent": "CanaanChurchApp/1.0"
-        }
-      });
+      const branchRes = await githubFetchWithAuth(`https://api.github.com/repos/${targetOwner}/${targetRepo}/branches/${targetBranch}`, cleanToken);
 
       return res.json({
         valid: true,
@@ -3657,10 +3702,12 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
   app.post("/api/github/sync-prayers", async (req: express.Request, res: express.Response) => {
     try {
       const { token, owner, repo, branch, path: targetPath, prayers, commitMessage } = req.body;
-      if (!token) return res.status(400).json({ error: "Token is required" });
-      const targetOwner = owner || "canaannewlife";
-      const targetRepo = repo || "canaan-shin-sheng-church";
-      const activeBranch = branch || "main";
+      const cfg = loadGitHubConfig();
+      const cleanToken = normalizeGitHubToken(token);
+      if (!cleanToken) return res.status(400).json({ error: "Token is required" });
+      const targetOwner = owner || cfg.owner || "web310";
+      const targetRepo = repo || cfg.repo || "canaan20260817002";
+      const activeBranch = branch || cfg.branch || "main";
       const filePath = targetPath || "src/data/prayersData.ts";
       const prayerList = Array.isArray(prayers) ? prayers : [];
 
@@ -3681,13 +3728,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayerList, nul
       // Get current sha
       let currentSha: string | undefined = undefined;
       try {
-        const getRes = await fetch(`https://api.github.com/repos/${targetOwner}/${targetRepo}/contents/${filePath}?ref=${activeBranch}`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/vnd.github+json",
-            "User-Agent": "CanaanChurchApp/1.0"
-          }
-        });
+        const getRes = await githubFetchWithAuth(`https://api.github.com/repos/${targetOwner}/${targetRepo}/contents/${filePath}?ref=${activeBranch}`, cleanToken);
         if (getRes.ok) {
           const info: any = await getRes.json();
           currentSha = info.sha;
@@ -3697,13 +3738,10 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayerList, nul
       const base64Content = Buffer.from(prayersTs, "utf-8").toString("base64");
       const defaultMsg = commitMessage || `feat(prayers): sync latest prayer wall (${prayerList.length} prayers) - ${new Date().toISOString().slice(0, 10)}`;
 
-      const putRes = await fetch(`https://api.github.com/repos/${targetOwner}/${targetRepo}/contents/${filePath}`, {
+      const putRes = await githubFetchWithAuth(`https://api.github.com/repos/${targetOwner}/${targetRepo}/contents/${filePath}`, cleanToken, {
         method: "PUT",
         headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "Content-Type": "application/json",
-          "User-Agent": "CanaanChurchApp/1.0"
+          "Content-Type": "application/json"
         },
         body: JSON.stringify({
           message: defaultMsg,
@@ -3715,6 +3753,11 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayerList, nul
 
       if (!putRes.ok) {
         const errJson: any = await putRes.json().catch(() => ({}));
+        if (putRes.status === 401) {
+          return res.status(401).json({
+            error: "GitHub 身份驗證失敗 (401 Bad credentials)。請確認您的 Personal Access Token 是否正確且尚未過期。"
+          });
+        }
         return res.status(putRes.status).json({
           error: errJson.message || `GitHub error (${putRes.status})`
         });
@@ -3734,16 +3777,20 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayerList, nul
   // Backend endpoint to sync events & gatherings directly to GitHub repo
   app.post("/api/github/sync-events", async (req: express.Request, res: express.Response) => {
     try {
-      const { token, owner, repo, branch, path: targetPath, events, commitMessage } = req.body;
+      const { token, owner: rawOwner, repo: rawRepo, branch, path: targetPath, events, commitMessage } = req.body;
+      const cfg = loadGitHubConfig();
+      const cleanToken = normalizeGitHubToken(token);
+      const owner = (rawOwner || cfg.owner || "web310").trim();
+      const repo = (rawRepo || cfg.repo || "canaan20260817002").trim();
 
-      if (!token) {
+      if (!cleanToken) {
         return res.status(400).json({ error: "GitHub Personal Access Token is required" });
       }
       if (!owner || !repo) {
         return res.status(400).json({ error: "Repository owner and repo name are required" });
       }
 
-      const activeBranch = branch || "main";
+      const activeBranch = branch || cfg.branch || "main";
       const activePath = targetPath || "src/data/eventsData.ts";
       const eventsList = Array.isArray(events) ? events : inMemoryEvents;
 
@@ -3770,16 +3817,8 @@ export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList
       // 1. Fetch current file sha if exists
       let currentSha: string | undefined = undefined;
       const getFileUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${activePath}?ref=${activeBranch}`;
-      
-      const authHeader = token.startsWith("Bearer ") || token.startsWith("token ") ? token : `Bearer ${token}`;
-      const getRes = await fetch(getFileUrl, {
-        headers: {
-          Authorization: authHeader,
-          Accept: "application/vnd.github+json",
-          "User-Agent": "CanaanChurchApp/1.0"
-        }
-      });
 
+      const getRes = await githubFetchWithAuth(getFileUrl, cleanToken);
       if (getRes.ok) {
         const fileInfo: any = await getRes.json();
         currentSha = fileInfo.sha;
@@ -3788,14 +3827,11 @@ export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList
       // 2. Put file contents
       const putFileUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${activePath}`;
       const defaultMsg = commitMessage || `feat(events): update church gatherings and events (${eventsList.length} records) - ${new Date().toISOString().slice(0, 10)}`;
-      
-      let putRes = await fetch(putFileUrl, {
+
+      const putRes = await githubFetchWithAuth(putFileUrl, cleanToken, {
         method: "PUT",
         headers: {
-          Authorization: authHeader,
-          Accept: "application/vnd.github+json",
-          "Content-Type": "application/json",
-          "User-Agent": "CanaanChurchApp/1.0"
+          "Content-Type": "application/json"
         },
         body: JSON.stringify({
           message: defaultMsg,
@@ -3805,27 +3841,13 @@ export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList
         })
       });
 
-      if (putRes.status === 401 && !token.startsWith("token ")) {
-        const fallbackAuth = `token ${token.replace(/^Bearer\s+/i, '')}`;
-        putRes = await fetch(putFileUrl, {
-          method: "PUT",
-          headers: {
-            Authorization: fallbackAuth,
-            Accept: "application/vnd.github+json",
-            "Content-Type": "application/json",
-            "User-Agent": "CanaanChurchApp/1.0"
-          },
-          body: JSON.stringify({
-            message: defaultMsg,
-            content: base64Content,
-            branch: activeBranch,
-            sha: currentSha
-          })
-        });
-      }
-
       if (!putRes.ok) {
         const errJson: any = await putRes.json().catch(() => ({}));
+        if (putRes.status === 401) {
+          return res.status(401).json({
+            error: "GitHub 身份驗證失敗 (401 Bad credentials)。請確認您的 Personal Access Token 是否正確且尚未過期。"
+          });
+        }
         return res.status(putRes.status).json({
           error: errJson.message || `GitHub commit failed (${putRes.status})`
         });
@@ -3839,24 +3861,15 @@ export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList
         try {
           const masterRaw = fs.readFileSync(masterPath, "utf-8");
           let masterSha: string | undefined = undefined;
-          const getMasterRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/public/canaan_master_data.json?ref=${activeBranch}`, {
-            headers: {
-              Authorization: authHeader,
-              Accept: "application/vnd.github+json",
-              "User-Agent": "CanaanChurchApp/1.0"
-            }
-          });
+          const getMasterRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/public/canaan_master_data.json?ref=${activeBranch}`, cleanToken);
           if (getMasterRes.ok) {
             const masterInfo: any = await getMasterRes.json();
             masterSha = masterInfo.sha;
           }
-          await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/public/canaan_master_data.json`, {
+          await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/public/canaan_master_data.json`, cleanToken, {
             method: "PUT",
             headers: {
-              Authorization: authHeader,
-              Accept: "application/vnd.github+json",
-              "Content-Type": "application/json",
-              "User-Agent": "CanaanChurchApp/1.0"
+              "Content-Type": "application/json"
             },
             body: JSON.stringify({
               message: `chore(data): update master snapshot with latest events (${eventsList.length})`,
@@ -3884,8 +3897,11 @@ export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList
   // Backend endpoint to sync sermons directly to GitHub repo
   app.post("/api/github/sync-sermons", async (req: express.Request, res: express.Response) => {
     try {
-      const { token, owner, repo, branch, path: targetPath, sermons, commitMessage } = req.body;
-      const effectiveToken = (token || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "").trim();
+      const { token, owner: rawOwner, repo: rawRepo, branch, path: targetPath, sermons, commitMessage } = req.body;
+      const cfg = loadGitHubConfig();
+      const effectiveToken = normalizeGitHubToken(token);
+      const owner = (rawOwner || cfg.owner || "web310").trim();
+      const repo = (rawRepo || cfg.repo || "canaan20260817002").trim();
 
       if (!effectiveToken) {
         return res.status(400).json({ error: "GitHub Personal Access Token is required (provide in request or set GITHUB_TOKEN)" });
@@ -3894,14 +3910,15 @@ export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList
         return res.status(400).json({ error: "Repository owner and repo name are required" });
       }
 
-      const activeBranch = branch || "main";
+      const activeBranch = branch || cfg.branch || "main";
       const activePath = targetPath || "src/data/sermonsData.ts";
-      const sermonList = Array.isArray(sermons) ? sermons : inMemorySermons;
+      const sermonList = sanitizeAndLimitSermonsBackend(
+        Array.isArray(sermons) ? sermons : inMemorySermons
+      );
 
       // Update in-memory sermons as well
       if (Array.isArray(sermons)) {
-        inMemorySermons = sermons;
-        persistSermonsToFile(sermons);
+        inMemorySermons = persistSermonsToFile(sermonList);
       }
 
       const versionStr = `version-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`;
@@ -3929,15 +3946,7 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
       // 1. Fetch current file sha if exists
       let currentSha: string | undefined = undefined;
       const getFileUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${activePath}?ref=${activeBranch}`;
-      const authHeader = effectiveToken.startsWith("Bearer ") || effectiveToken.startsWith("token ") ? effectiveToken : `Bearer ${effectiveToken}`;
-      
-      const getRes = await fetch(getFileUrl, {
-        headers: {
-          Authorization: authHeader,
-          Accept: "application/vnd.github+json",
-          "User-Agent": "CanaanChurchApp/1.0"
-        }
-      });
+      const getRes = await githubFetchWithAuth(getFileUrl, effectiveToken);
 
       if (getRes.ok) {
         const fileInfo: any = await getRes.json();
@@ -3947,14 +3956,11 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
       // 2. Put file contents
       const putFileUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${activePath}`;
       const defaultMsg = `feat(sermons): update Sunday sermon archive (${sermonList.length} records) - ${new Date().toISOString().slice(0, 10)}`;
-      
-      let putRes = await fetch(putFileUrl, {
+
+      const putRes = await githubFetchWithAuth(putFileUrl, effectiveToken, {
         method: "PUT",
         headers: {
-          Authorization: authHeader,
-          Accept: "application/vnd.github+json",
-          "Content-Type": "application/json",
-          "User-Agent": "CanaanChurchApp/1.0"
+          "Content-Type": "application/json"
         },
         body: JSON.stringify({
           message: commitMessage || defaultMsg,
@@ -3964,27 +3970,13 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         })
       });
 
-      if (putRes.status === 401 && !effectiveToken.startsWith("token ")) {
-        const fallbackAuth = `token ${effectiveToken.replace(/^Bearer\s+/i, '')}`;
-        putRes = await fetch(putFileUrl, {
-          method: "PUT",
-          headers: {
-            Authorization: fallbackAuth,
-            Accept: "application/vnd.github+json",
-            "Content-Type": "application/json",
-            "User-Agent": "CanaanChurchApp/1.0"
-          },
-          body: JSON.stringify({
-            message: commitMessage || defaultMsg,
-            content: base64Content,
-            branch: activeBranch,
-            sha: currentSha
-          })
-        });
-      }
-
       if (!putRes.ok) {
         const errJson: any = await putRes.json().catch(() => ({}));
+        if (putRes.status === 401) {
+          return res.status(401).json({
+            error: "GitHub 身份驗證失敗 (401 Bad credentials)。請確認您的 Personal Access Token 是否正確且尚未過期。"
+          });
+        }
         return res.status(putRes.status).json({
           error: errJson.message || `GitHub commit failed (${putRes.status})`
         });
@@ -3998,24 +3990,15 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         try {
           const masterRaw = fs.readFileSync(masterPath, "utf-8");
           let masterSha: string | undefined = undefined;
-          const getMasterRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/public/canaan_master_data.json?ref=${activeBranch}`, {
-            headers: {
-              Authorization: authHeader,
-              Accept: "application/vnd.github+json",
-              "User-Agent": "CanaanChurchApp/1.0"
-            }
-          });
+          const getMasterRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/public/canaan_master_data.json?ref=${activeBranch}`, effectiveToken);
           if (getMasterRes.ok) {
             const masterInfo: any = await getMasterRes.json();
             masterSha = masterInfo.sha;
           }
-          await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/public/canaan_master_data.json`, {
+          await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/public/canaan_master_data.json`, effectiveToken, {
             method: "PUT",
             headers: {
-              Authorization: authHeader,
-              Accept: "application/vnd.github+json",
-              "Content-Type": "application/json",
-              "User-Agent": "CanaanChurchApp/1.0"
+              "Content-Type": "application/json"
             },
             body: JSON.stringify({
               message: `chore(data): update master snapshot with latest sermons (${sermonList.length})`,
@@ -4035,24 +4018,15 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         try {
           const storageRaw = fs.readFileSync(storagePath, "utf-8");
           let storageSha: string | undefined = undefined;
-          const getStorageRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/src/utils/sermonStorage.ts?ref=${activeBranch}`, {
-            headers: {
-              Authorization: authHeader,
-              Accept: "application/vnd.github+json",
-              "User-Agent": "CanaanChurchApp/1.0"
-            }
-          });
+          const getStorageRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/src/utils/sermonStorage.ts?ref=${activeBranch}`, effectiveToken);
           if (getStorageRes.ok) {
             const storageInfo: any = await getStorageRes.json();
             storageSha = storageInfo.sha;
           }
-          await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/src/utils/sermonStorage.ts`, {
+          await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/src/utils/sermonStorage.ts`, effectiveToken, {
             method: "PUT",
             headers: {
-              Authorization: authHeader,
-              Accept: "application/vnd.github+json",
-              "Content-Type": "application/json",
-              "User-Agent": "CanaanChurchApp/1.0"
+              "Content-Type": "application/json"
             },
             body: JSON.stringify({
               message: `chore(storage): synchronize sermon loader and version fingerprint`,
@@ -4072,24 +4046,15 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         try {
           const fnRaw = fs.readFileSync(cloudflareFnPath, "utf-8");
           let fnSha: string | undefined = undefined;
-          const getFnRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/functions/api/sermons.js?ref=${activeBranch}`, {
-            headers: {
-              Authorization: authHeader,
-              Accept: "application/vnd.github+json",
-              "User-Agent": "CanaanChurchApp/1.0"
-            }
-          });
+          const getFnRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/functions/api/sermons.js?ref=${activeBranch}`, effectiveToken);
           if (getFnRes.ok) {
             const fnInfo: any = await getFnRes.json();
             fnSha = fnInfo.sha;
           }
-          await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/functions/api/sermons.js`, {
+          await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/functions/api/sermons.js`, effectiveToken, {
             method: "PUT",
             headers: {
-              Authorization: authHeader,
-              Accept: "application/vnd.github+json",
-              "Content-Type": "application/json",
-              "User-Agent": "CanaanChurchApp/1.0"
+              "Content-Type": "application/json"
             },
             body: JSON.stringify({
               message: `chore(cloudflare): synchronize edge functions/api/sermons.js with latest sermons (${sermonList.length})`,
@@ -4625,8 +4590,22 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
   // Vite or static serving
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false },
       appType: "spa",
+    });
+    // HMR is disabled in this environment; prevent @vite/client from opening a failing WebSocket
+    app.get("/@vite/client", async (_req, res, next) => {
+      try {
+        const transformed = await vite.transformRequest("/@vite/client");
+        if (!transformed?.code) return next();
+        const patchedCode = transformed.code
+          .replaceAll("await wsTransport.connect(handlers);", "return;")
+          .replaceAll("await wsTransport.disconnect();", "return;")
+          .replaceAll("wsTransport.send(data);", "return;");
+        res.status(200).setHeader("Content-Type", "application/javascript; charset=utf-8").send(patchedCode);
+      } catch {
+        next();
+      }
     });
     app.use(vite.middlewares);
   } else {

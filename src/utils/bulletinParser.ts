@@ -77,10 +77,20 @@ export const KNOWN_SPEAKERS_MAP: Record<string, { zh: string; en: string }> = {
   "ITO": { zh: "ITO 弟兄", en: "Brother Ito" },
   "Ito": { zh: "ITO 弟兄", en: "Brother Ito" },
   "伊藤": { zh: "ITO 弟兄", en: "Brother Ito" },
-  "鄭育青": { zh: "鄭育青 弟兄", en: "Brother Yuqing Zheng" }
+  "鄭育青": { zh: "鄭育青 弟兄", en: "Brother Yuqing Zheng" },
+  "蔡豐智": { zh: "蔡豐智 弟兄", en: "Brother Fengzhi Cai" },
+  "鄭偉": { zh: "鄭偉 牧師", en: "Rev. Wei Zheng" },
+  "蘇文峰": { zh: "蘇文峰 牧師", en: "Rev. Wenfeng Su" }
 };
 
 export const KNOWN_SERMON_TITLES: Record<string, string> = {
+  "為你們生了救主": "A Savior Has Been Born to You",
+  "十個被醫治，為什麼只有一個人得救？": "Ten Were Healed, Why Was Only One Saved?",
+  "認識神的建造": "Understanding God's Building",
+  "人生帳棚與帳棚人生": "The Tent of Life and Living as in a Tent",
+  "耶穌所賜的真自由": "The True Freedom Given by Jesus",
+  "過一個與主同行的生活": "Living a Life Walking with the Lord",
+  "從許多到一個": "From Many to One",
   "從輪到輪": "From Wheel to Wheel",
   "如何打開屬靈的眼睛": "How to Open Our Spiritual Eyes",
   "主是蔔萄樹，我是枝子": "The True Vine and the Branches",

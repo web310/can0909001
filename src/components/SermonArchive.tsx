@@ -1,7 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { Language, Sermon } from '../types';
 import { SERMON_CONTENT_LIST, SERMONS_DATA_VERSION, INITIAL_SERMONS } from '../data/sermonsData';
-import { loadAndSyncSermons, getMasterDataFingerprint, resetSermonsToDeployedMaster, sanitizeAndLimitSermons, MAX_SERMONS } from '../utils/sermonStorage';
+import {
+  loadAndSyncSermons,
+  getMasterDataFingerprint,
+  resetSermonsToDeployedMaster,
+  sanitizeAndLimitSermons,
+  saveCustomSermonToBackup,
+  markSermonDeletedInBackup,
+  getCustomSermonsBackup,
+  recoverSermonFromSavedBulletin,
+  MAX_SERMONS
+} from '../utils/sermonStorage';
 import { CHURCH_INFO } from '../data/churchData';
 import { SermonEditModal } from './SermonEditModal';
 import { SermonGitHubSyncModal } from './SermonGitHubSyncModal';
@@ -85,14 +95,34 @@ export const SermonArchive: React.FC<SermonProps> = ({ lang, adminEmail, onOpenG
         .then(data => {
           if (data.success && Array.isArray(data.sermons) && data.sermons.length > 0) {
             const masterList = INITIAL_SERMONS;
-            const reconciled: Sermon[] = data.sermons.map((s: Sermon) => {
+            const serverLatestDate = data.sermons[0]?.date || '';
+
+            const customBackup = getCustomSermonsBackup();
+            const bulletinRecovered = recoverSermonFromSavedBulletin();
+            const localCurrent = loadAndSyncSermons();
+            const localNewer = localCurrent.filter(
+              s => s.date && (!serverLatestDate || s.date > serverLatestDate)
+            );
+
+            const extraLocal = [
+              ...customBackup,
+              ...localNewer,
+              ...(bulletinRecovered ? [bulletinRecovered] : [])
+            ];
+
+            const mergedRaw = [...extraLocal, ...data.sermons];
+            const reconciled: Sermon[] = mergedRaw.map((s: Sermon) => {
               const master = masterList.find(m => m.id === s.id || m.date === s.date);
-              return {
-                ...s,
-                showVideo: master?.showVideo === false ? false : Boolean(s.showVideo),
-                showAudio: master?.showAudio === false ? false : Boolean(s.showAudio)
-              };
+              if (master && !extraLocal.some(e => e.date === s.date)) {
+                return {
+                  ...s,
+                  showVideo: master.showVideo === false ? false : Boolean(s.showVideo),
+                  showAudio: master.showAudio === false ? false : Boolean(s.showAudio)
+                };
+              }
+              return s;
             });
+
             const capped = sanitizeAndLimitSermons(reconciled);
             setSermons(capped);
             try {
@@ -100,6 +130,18 @@ export const SermonArchive: React.FC<SermonProps> = ({ lang, adminEmail, onOpenG
               localStorage.setItem('canaan_sermons_data_version', SERMONS_DATA_VERSION);
               localStorage.setItem('canaan_sermons_master_fingerprint', getMasterDataFingerprint());
             } catch {}
+
+            // If local browser had a newer uploaded sermon missing from backend, push it back to server automatically
+            const hasRecoveredNewer = capped.some(
+              s => s.date && !data.sermons.some((srv: Sermon) => srv.date === s.date)
+            );
+            if (hasRecoveredNewer) {
+              fetch('/api/sermons', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sermons: capped })
+              }).catch(() => {});
+            }
           }
         })
         .catch(() => {
@@ -236,6 +278,7 @@ export const SermonArchive: React.FC<SermonProps> = ({ lang, adminEmail, onOpenG
     const fullList = sanitizeAndLimitSermons([savedSermon, ...filtered]);
 
     setSermons(fullList);
+    saveCustomSermonToBackup(savedSermon);
 
     // Update currently viewed sermon if it's open
     if (selectedSermon && (selectedSermon.id === savedSermon.id || selectedSermon.date === savedSermon.date)) {
@@ -296,8 +339,10 @@ export const SermonArchive: React.FC<SermonProps> = ({ lang, adminEmail, onOpenG
   };
 
   const handleDeleteSermon = (sermonId: string) => {
+    const target = sermons.find(s => s.id === sermonId);
     const remainingSermons = sanitizeAndLimitSermons(sermons.filter(s => s.id !== sermonId));
-    
+    markSermonDeletedInBackup(sermonId, target?.date);
+
     // Update React state
     setSermons(remainingSermons);
     try {

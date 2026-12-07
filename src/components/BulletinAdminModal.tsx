@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { Language, Sermon } from '../types';
 import { SERMON_CONTENT_LIST, WEEKLY_BIBLE_READING } from '../data/churchData';
-import { loadAndSyncSermons, sanitizeAndLimitSermons } from '../utils/sermonStorage';
+import {
+  loadAndSyncSermons,
+  sanitizeAndLimitSermons,
+  saveCustomSermonToBackup,
+  getMasterDataFingerprint,
+  SERMONS_DATA_VERSION
+} from '../utils/sermonStorage';
 import { INITIAL_BULLETIN_DATA } from '../data/bulletinData';
 import { parseBulletinFromText, translateTextWithAI, translateScriptureToEn, formatScriptureRefZh, BIBLE_VERSES_MAP } from '../utils/bulletinParser';
 import { SermonEditModal } from './SermonEditModal';
@@ -140,23 +146,31 @@ export const BulletinAdminModal: React.FC<BulletinAdminModalProps> = ({
 
   const syncSermonToStore = (sermonToSave: Sermon) => {
     try {
+      const normalizedSermon: Sermon = {
+        ...sermonToSave,
+        showVideo: sermonToSave.showVideo === true,
+        showAudio: sermonToSave.showAudio === true
+      };
+      saveCustomSermonToBackup(normalizedSermon);
       const currentSermons = loadAndSyncSermons();
 
       // Prepend or replace if same date or same id (strictly maintaining latest 9 sermons by date)
       const filtered = currentSermons.filter(
-        s => s.id !== sermonToSave.id && s.date !== sermonToSave.date
+        s => s.id !== normalizedSermon.id && s.date !== normalizedSermon.date
       );
-      const updatedSermons = sanitizeAndLimitSermons([sermonToSave, ...filtered]);
+      const updatedSermons = sanitizeAndLimitSermons([normalizedSermon, ...filtered]);
 
-      // Save to localStorage
+      // Save to localStorage with matching version & fingerprint so reload does not discard it
       try {
         localStorage.setItem('canaan_sermons_data', JSON.stringify(updatedSermons));
+        localStorage.setItem('canaan_sermons_data_version', SERMONS_DATA_VERSION);
+        localStorage.setItem('canaan_sermons_master_fingerprint', getMasterDataFingerprint());
       } catch {}
 
       // Dispatch global events for instant reactive UI updates
       window.dispatchEvent(
         new CustomEvent('canaan_sermons_updated', {
-          detail: { newSermon: sermonToSave, allSermons: updatedSermons }
+          detail: { newSermon: normalizedSermon, allSermons: updatedSermons }
         })
       );
 
@@ -168,7 +182,7 @@ export const BulletinAdminModal: React.FC<BulletinAdminModalProps> = ({
       }).catch(err => console.warn("Background sermon sync error:", err));
 
       if (onSermonAdded) {
-        onSermonAdded(sermonToSave);
+        onSermonAdded(normalizedSermon);
       }
     } catch (err) {
       console.warn("Could not sync sermon:", err);
@@ -413,6 +427,9 @@ export const BulletinAdminModal: React.FC<BulletinAdminModalProps> = ({
             setLoadingStep('');
 
             if (data.success && data.data) {
+              if (data.newSermon && data.newSermon.date && data.newSermon.titleZh) {
+                syncSermonToStore(data.newSermon);
+              }
               applyParsedDataToForm(data.data, data.isFallback, data.extractedRawText || '');
             } else {
               setErrorMsg(data.error || (lang === 'zh' ? '解析檔案失敗，請手動填寫或重試。' : 'Failed to parse bulletin file.'));
