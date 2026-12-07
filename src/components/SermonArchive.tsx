@@ -15,6 +15,7 @@ import {
 import { CHURCH_INFO } from '../data/churchData';
 import { SermonEditModal } from './SermonEditModal';
 import { SermonGitHubSyncModal } from './SermonGitHubSyncModal';
+import xmasGarlandBgUrl from '../assets/images/christmas_festive_garland_bg_1796665790569.jpg';
 import {
   Play,
   Video,
@@ -419,8 +420,17 @@ export const SermonArchive: React.FC<SermonProps> = ({ lang, adminEmail, onOpenG
   };
 
   return (
-    <section id="sermons" className="py-20 bg-slate-900 text-white relative">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+    <section id="sermons" className="py-20 bg-[#05140e] text-white relative overflow-hidden">
+      <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
+        <img
+          src={xmasGarlandBgUrl}
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover opacity-25"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#05140e]/90 via-[#081c14]/75 to-[#05140e]/95" />
+      </div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 relative z-10">
         
         {/* Toast Notification */}
         {toastMsg && (

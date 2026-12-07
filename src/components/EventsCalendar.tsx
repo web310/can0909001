@@ -5,6 +5,7 @@ import { INITIAL_DEFAULT_EVENTS } from '../data/eventsData';
 import { computeAllChurchEvents, ComputedChurchEvent } from '../utils/scheduleHelper';
 import { AdminEventModal } from './AdminEventModal';
 import { EventDetailModal } from './EventDetailModal';
+import xmasSnowBgUrl from '../assets/images/christmas_snow_parchment_1796665789746.jpg';
 import {
   Calendar,
   Clock,
@@ -410,7 +411,16 @@ export const EventsCalendar: React.FC<EventsProps> = ({
   };
 
   return (
-    <section id="events" className="py-20 bg-stone-50/80 text-stone-800 relative">
+    <section id="events" className="py-20 bg-[#faf7f2] text-stone-800 relative overflow-hidden">
+      <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
+        <img
+          src={xmasSnowBgUrl}
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover opacity-55"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#faf7f2]/75 via-[#faf7f2]/70 to-[#faf7f2]/85" />
+      </div>
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-20 right-5 z-50 flex items-center gap-2.5 px-4 py-3 bg-stone-900 text-white rounded-2xl shadow-2xl border border-stone-700 animate-in fade-in slide-in-from-top-4 duration-300">
@@ -419,7 +429,7 @@ export const EventsCalendar: React.FC<EventsProps> = ({
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 relative z-10">
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-stone-200 pb-6">
           <div className="space-y-3 max-w-2xl">

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Language } from '../types';
 import { CHURCH_INFO } from '../data/churchData';
 import { MapPin, Play, Heart, Sparkles, Clock, Sun, Copy, Check, BookOpen, ExternalLink, Calendar, ChevronRight, Search, RefreshCw } from 'lucide-react';
-import heroImgUrl from '../assets/images/canaan_church_hero_1786434083190.jpg';
+import xmasHeroImgUrl from '../assets/images/christmas_sanctuary_hero_1796665790085.jpg';
 import { getTodayDevotion, fetchServerDailyDevotion } from '../data/dailyDevotionData';
 import { DailyDevotionModal } from './DailyDevotionModal';
 
@@ -71,17 +71,18 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenGiving, onOpenAI }) => {
   };
 
   return (
-    <section className="relative min-h-[90vh] pt-32 pb-20 md:pt-36 md:pb-28 flex items-center bg-slate-950 overflow-hidden text-white">
-      {/* Background Image with Warm Overlay */}
+    <section className="relative min-h-[90vh] pt-32 pb-20 md:pt-36 md:pb-28 flex items-center bg-[#061811] overflow-hidden text-white">
+      {/* Christmas Sanctuary Background Image with Warm Candlelight Overlay */}
       <div className="absolute inset-0 z-0">
         <img 
-          src={heroImgUrl} 
-          alt="Canaan Shin Sheng Christian Church Sanctuary" 
+          src={xmasHeroImgUrl} 
+          alt="Canaan Shin Sheng Christian Church Christmas Sanctuary" 
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center opacity-35 scale-105 transform filter blur-[0.5px]"
+          className="w-full h-full object-cover object-center opacity-55 scale-105 transform"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/80 to-slate-900/60" />
-        <div className="absolute inset-0 bg-amber-950/20 mix-blend-overlay" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#05140e] via-[#092218]/75 to-[#2b090e]/55" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_72%_32%,rgba(223,169,63,0.24),transparent_58%)]" />
+        <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#05140e] to-transparent" />
       </div>
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
@@ -113,7 +114,7 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenGiving, onOpenAI }) => {
           </div>
 
           {/* Daily Scripture & Encouragement (今日經文靈修) */}
-          <div className="relative rounded-2xl bg-gradient-to-br from-slate-900/95 via-slate-900/90 to-amber-950/45 border-2 border-amber-500/50 backdrop-blur-md p-6 sm:p-7 shadow-2xl space-y-5 max-w-3xl animate-in fade-in duration-300">
+          <div className="relative rounded-2xl bg-gradient-to-br from-[#0a2319]/95 via-[#0b271c]/90 to-[#390a0e]/70 border-2 border-amber-400/55 backdrop-blur-md p-6 sm:p-7 shadow-2xl space-y-5 max-w-3xl animate-in fade-in duration-300">
             {/* Top Bar: Date + Title Badge + Font Scaler + Source Link + Copy/Share Button */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/30 pb-3.5">
               <div className="flex flex-wrap items-center gap-2 text-amber-300 font-bold tracking-wide text-base sm:text-lg">
@@ -320,7 +321,7 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenGiving, onOpenAI }) => {
           <div className="pt-2 flex flex-wrap items-center gap-3.5 sm:gap-5">
             <a
               href="#sermons"
-              className="flex items-center space-x-2.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white px-7 py-4 rounded-xl font-bold text-lg sm:text-xl shadow-lg hover:shadow-amber-600/25 transition-all transform hover:-translate-y-0.5"
+              className="flex items-center space-x-2.5 bg-gradient-to-r from-[#9f232b] to-[#70161c] hover:from-[#b52a33] hover:to-[#871c23] text-white px-7 py-4 rounded-xl font-bold text-lg sm:text-xl shadow-lg hover:shadow-red-700/35 border border-amber-400/30 transition-all transform hover:-translate-y-0.5"
             >
               <Play className="w-5 h-5 fill-white" />
               <span>{lang === 'zh' ? '聆聽主日講道' : 'Listen to Sermons'}</span>
