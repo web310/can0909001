@@ -187,7 +187,7 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenGiving, onOpenAI }) => {
                   {lang === 'zh' ? '靈修主題' : 'Theme'}
                 </span>
                 <h3 className="text-lg sm:text-xl font-serif font-bold text-amber-100">
-                  {lang === 'zh' ? (todayDevotion.devotion.titleZh || '慷慨的典範') : (todayDevotion.devotion.titleEn || 'Legacy of Generosity')}
+                  {lang === 'zh' ? (todayDevotion.devotion.titleZh || '今日靈修默想') : (todayDevotion.devotion.titleEn || 'Daily Devotion')}
                 </h3>
               </div>
               {todayDevotion.devotion.passageReadingZh && (

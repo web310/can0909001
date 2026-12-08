@@ -99,6 +99,7 @@ export const GlobalGitHubSyncModal: React.FC<GlobalGitHubSyncModalProps> = ({
     commitSha: string;
     commitUrl: string;
     filesUpdated: string[];
+    workflowWarning?: string | null;
     syncedAt: string;
   } | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
@@ -869,7 +870,8 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(allPrayers, nul
           setPushSuccessResult({
             commitSha: result.commitSha || 'latest',
             commitUrl: result.commitUrl || `https://github.com/${owner}/${repo}`,
-            filesUpdated: result.filesUpdated || filesToSync.map(f => f.path),
+            filesUpdated: result.syncedFiles || result.filesUpdated || filesToSync.map(f => f.path),
+            workflowWarning: result.workflowWarning || null,
             syncedAt: new Date().toLocaleTimeString()
           });
           return;
@@ -1342,9 +1344,14 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(allPrayers, nul
                   </div>
                   <p className="text-xs sm:text-sm text-emerald-200/90 leading-relaxed">
                     {lang === 'zh'
-                      ? `已更新：${pushSuccessResult.filesUpdated.join(', ')}。Cloudflare Pages 已收到 GitHub 推送事件，正在進行背景編譯建置，約 1~2 分鐘後全球所有人即可看見最新講道、相簿與週報！`
+                      ? `已更新：${pushSuccessResult.filesUpdated.join(', ')}。Cloudflare Pages 已收到 GitHub 推送事件，正在進行背景編譯建置，約 1~2 分鐘後全球所有人即可看見最新講道、每日靈修、相簿與週報！`
                       : `Updated files: ${pushSuccessResult.filesUpdated.join(', ')}. Cloudflare Pages is auto-deploying in ~1 minute.`}
                   </p>
+                  {pushSuccessResult.workflowWarning && (
+                    <div className="p-2.5 rounded-lg bg-amber-950/60 border border-amber-500/40 text-amber-200 text-xs leading-relaxed">
+                      {pushSuccessResult.workflowWarning}
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <a
                       href={pushSuccessResult.commitUrl}
@@ -1401,7 +1408,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(allPrayers, nul
                           {lang === 'zh' ? '點擊下方連結建立 Classic Token，已為您自動預選 repo 完整寫入權限：' : 'Generate a Classic PAT with repo scope pre-selected:'}
                         </p>
                         <a
-                          href="https://github.com/settings/tokens/new?scopes=repo&description=Canaan+Church+Sync"
+                          href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=Canaan+Church+Sync"
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-md text-xs transition"
@@ -1440,7 +1447,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(allPrayers, nul
                     <span>{lang === 'zh' ? 'GitHub 倉庫連接設定 (瀏覽器自動記住)' : 'GitHub Repository Settings'}</span>
                   </div>
                   <a
-                    href="https://github.com/settings/tokens/new?scopes=repo&description=Canaan+Church+Sync"
+                    href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=Canaan+Church+Sync"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[11px] text-amber-400 hover:text-amber-300 underline flex items-center"
@@ -1867,8 +1874,8 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(allPrayers, nul
                   </p>
                   <p>
                     {lang === 'zh'
-                      ? '4. 您無需手動打開終端機或 Git 命令列，一切皆在網頁端一鍵完成！'
-                      : '4. Fully automated without requiring command-line tools.'}
+                      ? '4. 每日經文靈修已內建 GitHub Actions 每日自動排程（每日加州時間午夜自動更新 `public/daily-devotion.json` 與 `dailyDevotionData.ts` 並提交至 GitHub），同時支援 Cloudflare Pages 邊緣函數每日即時更新。若需在 GitHub 上用 Gemini AI 每日產生全新靈修文章，可至 GitHub Repository Settings -> Secrets 新增 `GEMINI_API_KEY`；即使未設定，排程亦會每天自動更新當日經文靈修！'
+                      : '4. Daily Scripture Devotion includes an automated GitHub Actions schedule updating daily at California midnight, backed by Cloudflare Pages Functions.'}
                   </p>
                 </div>
               </div>

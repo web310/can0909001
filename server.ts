@@ -146,6 +146,47 @@ async function startServer() {
       cache[dateStr] = devotion;
       fs.mkdirSync(path.dirname(DEVOTION_CACHE_FILE), { recursive: true });
       fs.writeFileSync(DEVOTION_CACHE_FILE, JSON.stringify(cache, null, 2), "utf-8");
+
+      // Also keep public/daily-devotion.json synchronized for GitHub / static Cloudflare Pages
+      const publicDevotionFile = path.join(process.cwd(), "public", "daily-devotion.json");
+      const todayLA = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Los_Angeles",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(new Date());
+
+      let currentPublic: any = { recent: {} };
+      try {
+        if (fs.existsSync(publicDevotionFile)) {
+          currentPublic = JSON.parse(fs.readFileSync(publicDevotionFile, "utf-8"));
+        }
+      } catch {}
+
+      const recentMap = { ...(currentPublic?.recent || {}), [dateStr]: devotion };
+      const sortedRecentKeys = Object.keys(recentMap).sort().slice(-35).reverse();
+      const trimmedRecent: Record<string, any> = {};
+      for (const k of sortedRecentKeys) {
+        trimmedRecent[k] = recentMap[k];
+      }
+
+      const nextToday =
+        dateStr === todayLA
+          ? devotion
+          : currentPublic?.today?.dateStr === todayLA
+          ? currentPublic.today
+          : devotion;
+
+      const publicPayload = {
+        dateStr: nextToday?.dateStr || dateStr,
+        updatedAt: new Date().toISOString(),
+        source: "server_synced",
+        today: nextToday,
+        recent: trimmedRecent
+      };
+
+      fs.mkdirSync(path.dirname(publicDevotionFile), { recursive: true });
+      fs.writeFileSync(publicDevotionFile, JSON.stringify(publicPayload, null, 2) + "\n", "utf-8");
     } catch (e) {
       console.warn("Could not write devotion cache file:", e);
     }
@@ -3532,6 +3573,12 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
       const churchDataPath = path.join(process.cwd(), "src", "data", "churchData.ts");
       const annualReadingPath = path.join(process.cwd(), "src", "data", "annualBibleReading.ts");
       const dailyDevotionPath = path.join(process.cwd(), "src", "data", "dailyDevotionData.ts");
+      const dailyDevotionCachePath = path.join(process.cwd(), "src", "data", "daily_devotions_cache.json");
+      const publicDailyDevotionPath = path.join(process.cwd(), "public", "daily-devotion.json");
+      const updateDevotionScriptPath = path.join(process.cwd(), "scripts", "update-daily-devotion.mjs");
+      const cfDevotionTodayPath = path.join(process.cwd(), "functions", "api", "daily-devotion", "today.js");
+      const cfDevotionGetPath = path.join(process.cwd(), "functions", "api", "daily-devotion", "get.js");
+      const workflowDevotionPath = path.join(process.cwd(), ".github", "workflows", "daily-devotion.yml");
 
       const cloudflareSermonsPath = path.join(process.cwd(), "functions", "api", "sermons.js");
 
@@ -3539,6 +3586,9 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
         { path: "src/data/sermonsData.ts", content: sermonsTs },
         ...(sermonStorageTs ? [{ path: "src/utils/sermonStorage.ts", content: sermonStorageTs }] : []),
         ...(fs.existsSync(cloudflareSermonsPath) ? [{ path: "functions/api/sermons.js", content: fs.readFileSync(cloudflareSermonsPath, "utf-8") }] : []),
+        ...(fs.existsSync(cfDevotionTodayPath) ? [{ path: "functions/api/daily-devotion/today.js", content: fs.readFileSync(cfDevotionTodayPath, "utf-8") }] : []),
+        ...(fs.existsSync(cfDevotionGetPath) ? [{ path: "functions/api/daily-devotion/get.js", content: fs.readFileSync(cfDevotionGetPath, "utf-8") }] : []),
+        ...(fs.existsSync(updateDevotionScriptPath) ? [{ path: "scripts/update-daily-devotion.mjs", content: fs.readFileSync(updateDevotionScriptPath, "utf-8") }] : []),
         { path: "src/data/eventsData.ts", content: eventsTs },
         { path: "src/data/galleryData.ts", content: galleryTs },
         { path: "src/data/bulletinData.ts", content: bulletinTs },
@@ -3546,6 +3596,8 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
         ...(fs.existsSync(churchDataPath) ? [{ path: "src/data/churchData.ts", content: fs.readFileSync(churchDataPath, "utf-8") }] : []),
         ...(fs.existsSync(annualReadingPath) ? [{ path: "src/data/annualBibleReading.ts", content: fs.readFileSync(annualReadingPath, "utf-8") }] : []),
         ...(fs.existsSync(dailyDevotionPath) ? [{ path: "src/data/dailyDevotionData.ts", content: fs.readFileSync(dailyDevotionPath, "utf-8") }] : []),
+        ...(fs.existsSync(dailyDevotionCachePath) ? [{ path: "src/data/daily_devotions_cache.json", content: fs.readFileSync(dailyDevotionCachePath, "utf-8") }] : []),
+        ...(fs.existsSync(publicDailyDevotionPath) ? [{ path: "public/daily-devotion.json", content: fs.readFileSync(publicDailyDevotionPath, "utf-8") }] : []),
         { path: "public/canaan_master_data.json", content: masterBackupJson }
       ];
 
@@ -3553,6 +3605,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
       let lastSha = "latest";
       let lastCommitUrl = `https://github.com/${owner}/${repo}`;
       const defaultMsg = commitMessage || `feat(data): sync all church data (${sermonsList.length} sermons, ${eventsList.length} events, ${photosList.length} photos) - ${new Date().toISOString().slice(0, 10)}`;
+      const syncedFilePaths: string[] = [];
 
       for (const f of files) {
         // Fetch current sha
@@ -3639,13 +3692,54 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
           lastSha = resData.commit.sha.slice(0, 7);
           lastCommitUrl = resData.commit.html_url || lastCommitUrl;
         }
+        syncedFilePaths.push(f.path);
+      }
+
+      // Best-effort push of GitHub Actions daily devotion workflow (requires `workflow` scope on Classic PAT)
+      let workflowWarning: string | null = null;
+      if (fs.existsSync(workflowDevotionPath)) {
+        try {
+          const wfPath = ".github/workflows/daily-devotion.yml";
+          let wfSha: string | undefined = undefined;
+          const wfGetRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${wfPath}?ref=${activeBranch}`, cleanToken);
+          if (wfGetRes.ok) {
+            const wfInfo: any = await wfGetRes.json();
+            wfSha = wfInfo.sha;
+          }
+          const wfBase64 = Buffer.from(fs.readFileSync(workflowDevotionPath, "utf-8"), "utf-8").toString("base64");
+          const wfPutRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${wfPath}`, cleanToken, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message: "ci(devotion): ensure daily scripture devotion GitHub Actions workflow",
+              content: wfBase64,
+              branch: activeBranch,
+              sha: wfSha
+            })
+          });
+          if (wfPutRes.ok) {
+            const wfData: any = await wfPutRes.json();
+            if (wfData.commit?.sha) {
+              lastSha = wfData.commit.sha.slice(0, 7);
+              lastCommitUrl = wfData.commit.html_url || lastCommitUrl;
+            }
+            syncedFilePaths.push(wfPath);
+          } else {
+            const wfErr: any = await wfPutRes.json().catch(() => ({}));
+            workflowWarning = `全站資料已成功同步至 GitHub！但自動排程檔 (.github/workflows/daily-devotion.yml) 未能寫入 (${wfErr.message || wfPutRes.status})——若為舊版 Token 缺少「workflow」權限，請勾選 repo + workflow 權限產生新 Token 後再同步一次即可。`;
+          }
+        } catch (wfEx: any) {
+          workflowWarning = `自動排程檔同步提示：${wfEx?.message || "需 workflow 權限"}`;
+        }
       }
 
       return res.json({
         success: true,
         commitSha: lastSha,
         commitUrl: lastCommitUrl,
-        syncedFiles: files.map(f => f.path),
+        syncedFiles: syncedFilePaths,
+        filesUpdated: syncedFilePaths,
+        workflowWarning,
         updatedAt: new Date().toISOString()
       });
     } catch (err: any) {
