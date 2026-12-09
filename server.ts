@@ -1758,48 +1758,6 @@ Strictly output your answer as a JSON object matching this schema:
       order: 0
     },
     {
-      id: "event-1791147767000",
-      category: "devotion",
-      title: "Shin Sheng Hiking Club - Coastal Hiking Event",
-      titleZh: "新生健行隊 - 海岸健行活動",
-      date: "2026-10-10",
-      time: "",
-      timeZh: "",
-      location: "",
-      locationZh: "",
-      description: "Registration: Please sign up in the Shin Sheng Hiking Club LINE group or WeChat group, or send a text message to Simon Ma at (310) 989-4528",
-      descriptionZh: "報名：請在新生健行隊的LINE 群 或 微信群， 或傳簡報給 Simon Ma （310） 989-4528",
-      recurrenceRuleZh: "特別聚會日程",
-      recurrenceRuleEn: "Special Gathering Schedule",
-      recurrenceType: "specific_date",
-      dayOfWeek: 6,
-      zoomId: "",
-      zoomPasscode: "",
-      isCustom: true,
-      order: 0
-    },
-    {
-      id: "event-1788806584933",
-      category: "devotion",
-      title: "Canaan Shin Sheng Hiking Group",
-      titleZh: "新生健行隊",
-      date: "2026-09-12",
-      time: "9:30 AM - 12:00 PM",
-      timeZh: "上午 9:30 - 12:00",
-      location: "Robert Ryan Park",
-      locationZh: "Robert Ryan Park",
-      description: "Event: Canaan Shin Sheng Hiking Group – Robert Ryan Park (30359 Hawthorne Blvd, RPV) to PV3 Scenic Overlook\nDate: Saturday, September 12, 2026, 9:30 AM – 12:00 PM. Meeting Point: 9:15 AM at the picnic area on the west side of Robert Ryan Park (https://maps.app.goo.gl/4uYGA8L2s3wAuzHd8). Departure: 9:30 AM sharp; the hike proceeds to the PV3 scenic overlook (southeast view). Please refer to the route map for the outbound and return paths. Lunch: 11:00 AM at the starting point (picnic tables); sandwiches, fruit, salad, bread, snacks, and water will be provided.\nRegistration: Please sign up via the Newcomers Hiking Group LINE or WeChat groups, or send a text message to Simon Ma at (310) 989-4528.",
-      descriptionZh: "Event: 新生健行隊 Robert Ryan Park（30359 Hawthorne Bl. RPV） → PV 3 峽灣美景 觀景點\nDate：9/12/2026(六) 9:30 am – 12pm 集合地點: 9:15am 在Robert Ryan Park 公園內西邊的野餐區集合 (https://maps.app.goo.gl/4uYGA8L2s3wAuzHd8) 9:30am 準時出發到東南邊灣景點 PV3 東南邊的景觀。請參閱出發/回程 路線圖。 午餐地點: 11am 在公園的出發點（野餐桌）招待三明治，水果，沙拉，麵包，點心，水。\n報名：請在新生健行隊的LINE 群 或 微信群， 或傳簡報給 Simon Ma （310） 989-4528",
-      recurrenceRuleZh: "特別聚會日程",
-      recurrenceRuleEn: "Special Gathering Schedule",
-      recurrenceType: "specific_date",
-      dayOfWeek: 0,
-      zoomId: "",
-      zoomPasscode: "",
-      isCustom: true,
-      order: 10
-    },
-    {
       id: 'sunday-school',
       category: 'education',
       title: 'Sunday School (Adults & Children)',
@@ -1871,9 +1829,40 @@ Strictly output your answer as a JSON object matching this schema:
     }
   ];
 
-  let inMemoryEvents: any[] = (initialMaster && Array.isArray(initialMaster.events) && initialMaster.events.length > 0)
-    ? initialMaster.events
-    : [...DEFAULT_EVENTS_LIST];
+  const getEventsLADateStr = (now: Date = new Date()): string => {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Los_Angeles",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(now);
+    } catch {
+      return now.toISOString().slice(0, 10);
+    }
+  };
+
+  const isEventExpiredBackend = (evt: any, todayLA: string): boolean => {
+    if (!evt || typeof evt !== "object") return false;
+    if (evt.recurrenceType === "weekly" || evt.recurrenceType === "biweekly_month") {
+      return false;
+    }
+    if (!evt.date || !/^\d{4}-\d{2}-\d{2}$/.test(evt.date)) {
+      return false;
+    }
+    return evt.date < todayLA;
+  };
+
+  const pruneExpiredEventsBackend = (eventsList: any[], todayLA: string = getEventsLADateStr()): any[] => {
+    if (!Array.isArray(eventsList)) return [];
+    return eventsList.filter((evt: any) => !isEventExpiredBackend(evt, todayLA));
+  };
+
+  let inMemoryEvents: any[] = pruneExpiredEventsBackend(
+    (initialMaster && Array.isArray(initialMaster.events) && initialMaster.events.length > 0)
+      ? initialMaster.events
+      : [...DEFAULT_EVENTS_LIST]
+  );
 
   let activeBulletinData: any = (initialMaster && initialMaster.bulletin)
     ? initialMaster.bulletin
@@ -3029,34 +3018,120 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayers, null, 
   // ==========================================
   // CHURCH EVENTS & GATHERINGS MANAGEMENT APIS
   // ==========================================
-  const persistEventsToFile = (eventsList: any[]) => {
+  const persistEventsToFile = (eventsList: any[], dateStr: string = getEventsLADateStr()) => {
     try {
+      const pruned = pruneExpiredEventsBackend(eventsList, dateStr);
+      const nowIso = new Date().toISOString();
+
       const masterPath = path.join(process.cwd(), "public", "canaan_master_data.json");
       if (fs.existsSync(masterPath)) {
         try {
           const raw = fs.readFileSync(masterPath, "utf-8");
           const parsed = JSON.parse(raw);
           if (parsed && parsed.data) {
-            parsed.data.events = eventsList;
-            if (parsed.stats) parsed.stats.totalEvents = eventsList.length;
-            parsed.exportedAt = new Date().toISOString();
-            fs.writeFileSync(masterPath, JSON.stringify(parsed, null, 2), "utf-8");
+            parsed.data.events = pruned;
+            if (parsed.stats) parsed.stats.totalEvents = pruned.length;
+            parsed.dailyEventsDate = dateStr;
+            parsed.exportedAt = nowIso;
+            fs.writeFileSync(masterPath, JSON.stringify(parsed, null, 2) + "\n", "utf-8");
           }
         } catch (jsonErr) {
           console.warn("Could not sync events to canaan_master_data.json:", jsonErr);
         }
       }
+
+      const dailyEventsPath = path.join(process.cwd(), "public", "daily-events.json");
+      fs.writeFileSync(
+        dailyEventsPath,
+        JSON.stringify(
+          {
+            dateStr,
+            timezone: "America/Los_Angeles",
+            updatedAt: nowIso,
+            totalEvents: pruned.length,
+            events: pruned
+          },
+          null,
+          2
+        ) + "\n",
+        "utf-8"
+      );
+
       const eventsTsPath = path.join(process.cwd(), "src", "data", "eventsData.ts");
-      const tsCode = `import { ChurchEvent } from '../types';\n\nexport const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList, null, 2)};\n`;
+      const tsCode = `import { ChurchEvent } from '../types';\n\n// ============================================================================\n// CANAAN SHIN SHENG CHRISTIAN CHURCH - EVENTS & GATHERINGS MASTER DATA\n// Auto-generated & Synced for GitHub Repository & Cloudflare Pages Deployment\n// Daily 00:00 America/Los_Angeles Schedule Date: ${dateStr}\n// Updated at: ${nowIso}\n// Total Events: ${pruned.length}\n// ============================================================================\n\nexport const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(pruned, null, 2)};\n`;
       fs.writeFileSync(eventsTsPath, tsCode, "utf-8");
     } catch (fsErr) {
       console.warn("Notice: persistEventsToFile disk write warning:", fsErr);
     }
   };
 
+  let lastEventsMaintenanceDate = "";
+  const runDailyEventsMaintenance = (forcePersist = false) => {
+    const todayLA = getEventsLADateStr();
+    const beforeLen = inMemoryEvents.length;
+    const pruned = pruneExpiredEventsBackend(inMemoryEvents, todayLA);
+    const changed = pruned.length !== beforeLen;
+    inMemoryEvents = pruned;
+
+    if (forcePersist || changed || lastEventsMaintenanceDate !== todayLA) {
+      lastEventsMaintenanceDate = todayLA;
+      persistEventsToFile(inMemoryEvents, todayLA);
+      if (changed) {
+        console.log(`[Events 00:00 Auto-Prune] Removed ${beforeLen - pruned.length} expired event(s) for ${todayLA}`);
+      }
+    }
+  };
+
+  const getMsUntilNextLAMidnightBackend = (now: Date = new Date()): number => {
+    try {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Los_Angeles",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false
+      }).formatToParts(now);
+      const get = (t: string) => parseInt(parts.find(p => p.type === t)?.value || "0", 10);
+      const h = get("hour") === 24 ? 0 : get("hour");
+      const elapsedSecToday = h * 3600 + get("minute") * 60 + get("second");
+      return Math.max(2000, (86400 - elapsedSecToday + 2) * 1000);
+    } catch {
+      return 3600 * 1000;
+    }
+  };
+
+  const scheduleMidnightEventsMaintenance = () => {
+    const waitMs = getMsUntilNextLAMidnightBackend();
+    const timer = setTimeout(() => {
+      runDailyEventsMaintenance(true);
+      scheduleMidnightEventsMaintenance();
+    }, waitMs);
+    if (typeof (timer as any).unref === "function") {
+      (timer as any).unref();
+    }
+  };
+
+  // Run startup prune if master/default events still held expired entries, and arm 00:00 scheduler
+  if (
+    initialMaster &&
+    Array.isArray(initialMaster.events) &&
+    initialMaster.events.length !== inMemoryEvents.length
+  ) {
+    runDailyEventsMaintenance(true);
+  } else {
+    runDailyEventsMaintenance(false);
+  }
+  scheduleMidnightEventsMaintenance();
+
   app.get("/api/events", (req: express.Request, res: express.Response) => {
+    runDailyEventsMaintenance(false);
     res.json({
       success: true,
+      dateStr: getEventsLADateStr(),
+      timezone: "America/Los_Angeles",
       data: inMemoryEvents
     });
   });
@@ -3262,7 +3337,7 @@ Return ONLY valid JSON.
   function loadGitHubConfig(): StoredGitHubConfig {
     const envToken = sanitizeTokenString(process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "");
     const envOwner = (process.env.GITHUB_OWNER || "web310").trim();
-    const envRepo = (process.env.GITHUB_REPO || "canaan20260817002").trim();
+    const envRepo = (process.env.GITHUB_REPO || "can0909001").trim();
     const envBranch = (process.env.GITHUB_BRANCH || "main").trim();
 
     try {
@@ -3301,7 +3376,7 @@ Return ONLY valid JSON.
     const merged: StoredGitHubConfig = {
       token: cleanIncomingToken || existing.token,
       owner: (partial.owner !== undefined ? partial.owner : existing.owner).trim() || "web310",
-      repo: (partial.repo !== undefined ? partial.repo : existing.repo).trim() || "canaan20260817002",
+      repo: (partial.repo !== undefined ? partial.repo : existing.repo).trim() || "can0909001",
       branch: (partial.branch !== undefined ? partial.branch : existing.branch).trim() || "main",
       updatedAt: new Date().toISOString()
     };
@@ -3366,7 +3441,7 @@ Return ONLY valid JSON.
       const { token, owner: rawOwner, repo: rawRepo, branch, data, commitMessage } = req.body;
       const cfg = loadGitHubConfig();
       const owner = (rawOwner || cfg.owner || "web310").trim();
-      const repo = (rawRepo || cfg.repo || "canaan20260817002").trim();
+      const repo = (rawRepo || cfg.repo || "can0909001").trim();
       const cleanToken = normalizeGitHubToken(token);
 
       if (!cleanToken) {
@@ -3648,10 +3723,14 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
       const dailyDevotionPath = path.join(process.cwd(), "src", "data", "dailyDevotionData.ts");
       const dailyDevotionCachePath = path.join(process.cwd(), "src", "data", "daily_devotions_cache.json");
       const publicDailyDevotionPath = path.join(process.cwd(), "public", "daily-devotion.json");
+      const publicDailyEventsPath = path.join(process.cwd(), "public", "daily-events.json");
       const updateDevotionScriptPath = path.join(process.cwd(), "scripts", "update-daily-devotion.mjs");
+      const updateEventsScriptPath = path.join(process.cwd(), "scripts", "update-daily-events.mjs");
       const cfDevotionTodayPath = path.join(process.cwd(), "functions", "api", "daily-devotion", "today.js");
       const cfDevotionGetPath = path.join(process.cwd(), "functions", "api", "daily-devotion", "get.js");
+      const cfEventsPath = path.join(process.cwd(), "functions", "api", "events.js");
       const workflowDevotionPath = path.join(process.cwd(), ".github", "workflows", "daily-devotion.yml");
+      const workflowEventsPath = path.join(process.cwd(), ".github", "workflows", "daily-events.yml");
 
       const cloudflareSermonsPath = path.join(process.cwd(), "functions", "api", "sermons.js");
 
@@ -3659,9 +3738,11 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
         { path: "src/data/sermonsData.ts", content: sermonsTs },
         ...(sermonStorageTs ? [{ path: "src/utils/sermonStorage.ts", content: sermonStorageTs }] : []),
         ...(fs.existsSync(cloudflareSermonsPath) ? [{ path: "functions/api/sermons.js", content: fs.readFileSync(cloudflareSermonsPath, "utf-8") }] : []),
+        ...(fs.existsSync(cfEventsPath) ? [{ path: "functions/api/events.js", content: fs.readFileSync(cfEventsPath, "utf-8") }] : []),
         ...(fs.existsSync(cfDevotionTodayPath) ? [{ path: "functions/api/daily-devotion/today.js", content: fs.readFileSync(cfDevotionTodayPath, "utf-8") }] : []),
         ...(fs.existsSync(cfDevotionGetPath) ? [{ path: "functions/api/daily-devotion/get.js", content: fs.readFileSync(cfDevotionGetPath, "utf-8") }] : []),
         ...(fs.existsSync(updateDevotionScriptPath) ? [{ path: "scripts/update-daily-devotion.mjs", content: fs.readFileSync(updateDevotionScriptPath, "utf-8") }] : []),
+        ...(fs.existsSync(updateEventsScriptPath) ? [{ path: "scripts/update-daily-events.mjs", content: fs.readFileSync(updateEventsScriptPath, "utf-8") }] : []),
         { path: "src/data/eventsData.ts", content: eventsTs },
         { path: "src/data/galleryData.ts", content: galleryTs },
         { path: "src/data/bulletinData.ts", content: bulletinTs },
@@ -3671,6 +3752,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
         ...(fs.existsSync(dailyDevotionPath) ? [{ path: "src/data/dailyDevotionData.ts", content: fs.readFileSync(dailyDevotionPath, "utf-8") }] : []),
         ...(fs.existsSync(dailyDevotionCachePath) ? [{ path: "src/data/daily_devotions_cache.json", content: fs.readFileSync(dailyDevotionCachePath, "utf-8") }] : []),
         ...(fs.existsSync(publicDailyDevotionPath) ? [{ path: "public/daily-devotion.json", content: fs.readFileSync(publicDailyDevotionPath, "utf-8") }] : []),
+        ...(fs.existsSync(publicDailyEventsPath) ? [{ path: "public/daily-events.json", content: fs.readFileSync(publicDailyEventsPath, "utf-8") }] : []),
         { path: "public/canaan_master_data.json", content: masterBackupJson }
       ];
 
@@ -3768,23 +3850,27 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
         syncedFilePaths.push(f.path);
       }
 
-      // Best-effort push of GitHub Actions daily devotion workflow (requires `workflow` scope on Classic PAT)
+      // Best-effort push of GitHub Actions daily automation workflows (requires `workflow` scope on Classic PAT)
       let workflowWarning: string | null = null;
-      if (fs.existsSync(workflowDevotionPath)) {
+      const workflowsToPush = [
+        { localPath: workflowDevotionPath, repoPath: ".github/workflows/daily-devotion.yml", msg: "ci(devotion): ensure daily scripture devotion GitHub Actions workflow" },
+        { localPath: workflowEventsPath, repoPath: ".github/workflows/daily-events.yml", msg: "ci(events): ensure daily 00:00 events auto-prune & update workflow" }
+      ];
+      for (const wf of workflowsToPush) {
+        if (!fs.existsSync(wf.localPath)) continue;
         try {
-          const wfPath = ".github/workflows/daily-devotion.yml";
           let wfSha: string | undefined = undefined;
-          const wfGetRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${wfPath}?ref=${activeBranch}`, cleanToken);
+          const wfGetRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${wf.repoPath}?ref=${activeBranch}`, cleanToken);
           if (wfGetRes.ok) {
             const wfInfo: any = await wfGetRes.json();
             wfSha = wfInfo.sha;
           }
-          const wfBase64 = Buffer.from(fs.readFileSync(workflowDevotionPath, "utf-8"), "utf-8").toString("base64");
-          const wfPutRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${wfPath}`, cleanToken, {
+          const wfBase64 = Buffer.from(fs.readFileSync(wf.localPath, "utf-8"), "utf-8").toString("base64");
+          const wfPutRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${wf.repoPath}`, cleanToken, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              message: "ci(devotion): ensure daily scripture devotion GitHub Actions workflow",
+              message: wf.msg,
               content: wfBase64,
               branch: activeBranch,
               sha: wfSha
@@ -3796,13 +3882,15 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
               lastSha = wfData.commit.sha.slice(0, 7);
               lastCommitUrl = wfData.commit.html_url || lastCommitUrl;
             }
-            syncedFilePaths.push(wfPath);
-          } else {
+            syncedFilePaths.push(wf.repoPath);
+          } else if (!workflowWarning) {
             const wfErr: any = await wfPutRes.json().catch(() => ({}));
-            workflowWarning = `全站資料已成功同步至 GitHub！但自動排程檔 (.github/workflows/daily-devotion.yml) 未能寫入 (${wfErr.message || wfPutRes.status})——若為舊版 Token 缺少「workflow」權限，請勾選 repo + workflow 權限產生新 Token 後再同步一次即可。`;
+            workflowWarning = `全站資料已成功同步至 GitHub！但自動排程檔 (${wf.repoPath}) 未能寫入 (${wfErr.message || wfPutRes.status})——若為舊版 Token 缺少「workflow」權限，請勾選 repo + workflow 權限產生新 Token 後再同步一次即可。`;
           }
         } catch (wfEx: any) {
-          workflowWarning = `自動排程檔同步提示：${wfEx?.message || "需 workflow 權限"}`;
+          if (!workflowWarning) {
+            workflowWarning = `自動排程檔同步提示：${wfEx?.message || "需 workflow 權限"}`;
+          }
         }
       }
 
@@ -3829,7 +3917,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
       const cleanToken = normalizeGitHubToken(token);
       if (!cleanToken) return res.status(400).json({ valid: false, error: "Token is required" });
       const targetOwner = owner || cfg.owner || "web310";
-      const targetRepo = repo || cfg.repo || "canaan20260817002";
+      const targetRepo = repo || cfg.repo || "can0909001";
       const targetBranch = branch || cfg.branch || "main";
 
       const repoRes = await githubFetchWithAuth(`https://api.github.com/repos/${targetOwner}/${targetRepo}`, cleanToken);
@@ -3873,7 +3961,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
       const cleanToken = normalizeGitHubToken(token);
       if (!cleanToken) return res.status(400).json({ error: "Token is required" });
       const targetOwner = owner || cfg.owner || "web310";
-      const targetRepo = repo || cfg.repo || "canaan20260817002";
+      const targetRepo = repo || cfg.repo || "can0909001";
       const activeBranch = branch || cfg.branch || "main";
       const filePath = targetPath || "src/data/prayersData.ts";
       const prayerList = Array.isArray(prayers) ? prayers : [];
@@ -3948,7 +4036,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayerList, nul
       const cfg = loadGitHubConfig();
       const cleanToken = normalizeGitHubToken(token);
       const owner = (rawOwner || cfg.owner || "web310").trim();
-      const repo = (rawRepo || cfg.repo || "canaan20260817002").trim();
+      const repo = (rawRepo || cfg.repo || "can0909001").trim();
 
       if (!cleanToken) {
         return res.status(400).json({ error: "GitHub Personal Access Token is required" });
@@ -4068,7 +4156,7 @@ export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList
       const cfg = loadGitHubConfig();
       const effectiveToken = normalizeGitHubToken(token);
       const owner = (rawOwner || cfg.owner || "web310").trim();
-      const repo = (rawRepo || cfg.repo || "canaan20260817002").trim();
+      const repo = (rawRepo || cfg.repo || "can0909001").trim();
 
       if (!effectiveToken) {
         return res.status(400).json({ error: "GitHub Personal Access Token is required (provide in request or set GITHUB_TOKEN)" });

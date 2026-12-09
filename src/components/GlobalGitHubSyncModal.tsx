@@ -84,7 +84,7 @@ export const GlobalGitHubSyncModal: React.FC<GlobalGitHubSyncModalProps> = ({
   });
   const [repoName, setRepoName] = useState<string>(() => {
     return localStorage.getItem('canaan_github_repo') || 
-           localStorage.getItem('canaan_github_sermons_repo') || 'canaan20260817002';
+           localStorage.getItem('canaan_github_sermons_repo') || 'can0909001';
   });
   const [branchName, setBranchName] = useState<string>(() => {
     return localStorage.getItem('canaan_github_branch') || 
@@ -292,13 +292,27 @@ export const GlobalGitHubSyncModal: React.FC<GlobalGitHubSyncModalProps> = ({
         .then(cfg => {
           if (!cfg) return;
           setHasServerToken(Boolean(cfg.hasServerToken));
+          let serverUpdated = false;
+          if (cfg.hasServerToken && cfg.updatedAt) {
+            try {
+              const lastServerTs = localStorage.getItem('canaan_github_server_token_ts');
+              if (lastServerTs !== cfg.updatedAt) {
+                localStorage.removeItem('canaan_github_pat');
+                localStorage.removeItem('canaan_github_sermons_pat');
+                localStorage.removeItem('canaan_github_prayers_pat');
+                localStorage.setItem('canaan_github_server_token_ts', cfg.updatedAt);
+                setGithubToken('');
+                serverUpdated = true;
+              }
+            } catch {}
+          }
           const savedOwner = localStorage.getItem('canaan_github_owner');
           const savedRepo = localStorage.getItem('canaan_github_repo');
-          if (cfg.owner && (!savedOwner || savedOwner === 'canaannewlife')) {
+          if (cfg.owner && (serverUpdated || !savedOwner || savedOwner === 'canaannewlife')) {
             setRepoOwner(cfg.owner);
             localStorage.setItem('canaan_github_owner', cfg.owner);
           }
-          if (cfg.repo && (!savedRepo || savedRepo === 'canaan-shin-sheng-church')) {
+          if (cfg.repo && (serverUpdated || !savedRepo || savedRepo === 'canaan-shin-sheng-church' || savedRepo === 'canaan20260817002')) {
             setRepoName(cfg.repo);
             localStorage.setItem('canaan_github_repo', cfg.repo);
           }
@@ -865,7 +879,15 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(allPrayers, nul
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ token: cleanToken, owner, repo, branch })
-            }).then(() => setHasServerToken(true)).catch(() => {});
+            })
+              .then(r => (r.ok ? r.json() : null))
+              .then(saved => {
+                setHasServerToken(true);
+                if (saved?.updatedAt) {
+                  try { localStorage.setItem('canaan_github_server_token_ts', saved.updatedAt); } catch {}
+                }
+              })
+              .catch(() => {});
           }
           setPushSuccessResult({
             commitSha: result.commitSha || 'latest',
@@ -1016,7 +1038,15 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(allPrayers, nul
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ token: cleanToken, owner, repo, branch })
-            }).then(() => setHasServerToken(true)).catch(() => {});
+            })
+              .then(r => (r.ok ? r.json() : null))
+              .then(saved => {
+                setHasServerToken(true);
+                if (saved?.updatedAt) {
+                  try { localStorage.setItem('canaan_github_server_token_ts', saved.updatedAt); } catch {}
+                }
+              })
+              .catch(() => {});
           }
           setTestResult({
             valid: true,
@@ -1506,7 +1536,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(allPrayers, nul
                         type="text"
                         value={repoOwner || ''}
                         onChange={(e) => setRepoOwner(e.target.value)}
-                        placeholder="canaannewlife"
+                        placeholder="web310"
                         className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-amber-400"
                       />
                     </div>
@@ -1518,7 +1548,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(allPrayers, nul
                         type="text"
                         value={repoName || ''}
                         onChange={(e) => setRepoName(e.target.value)}
-                        placeholder="canaan-shin-sheng-church"
+                        placeholder="can0909001"
                         className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-amber-400"
                       />
                     </div>

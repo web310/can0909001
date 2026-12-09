@@ -1,8 +1,14 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ChurchEvent, Language } from '../types';
 import { CHURCH_INFO } from '../data/churchData';
 import { INITIAL_DEFAULT_EVENTS } from '../data/eventsData';
-import { computeAllChurchEvents, ComputedChurchEvent } from '../utils/scheduleHelper';
+import {
+  computeAllChurchEvents,
+  ComputedChurchEvent,
+  pruneExpiredEvents,
+  getLosAngelesDateStr,
+  getMsUntilNextLAMidnight
+} from '../utils/scheduleHelper';
 import { AdminEventModal } from './AdminEventModal';
 import { EventDetailModal } from './EventDetailModal';
 import xmasSnowBgUrl from '../assets/images/christmas_snow_parchment_1796665789746.jpg';
@@ -63,7 +69,7 @@ function mergeWithDefaultEvents(baseList: ChurchEvent[], deletedIds: string[]): 
     }
   }
 
-  return merged;
+  return pruneExpiredEvents(merged);
 }
 
 export const EventsCalendar: React.FC<EventsProps> = ({
@@ -112,14 +118,24 @@ export const EventsCalendar: React.FC<EventsProps> = ({
     }, 4000);
   };
 
-  // Synchronize events from server or local state
+  const lastDateRef = useRef<string>(getLosAngelesDateStr());
+
+  // Synchronize events from server, static master JSON, or local state, pruning past-day events
   const loadEventsFromSource = useCallback(async () => {
+    const deletedIds: string[] = (() => {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_DELETED_KEY) || '[]');
+      } catch {
+        return [];
+      }
+    })();
+
     try {
-      const deletedIds: string[] = JSON.parse(localStorage.getItem(STORAGE_DELETED_KEY) || '[]');
-      const res = await fetch('/api/events');
-      if (res.ok) {
+      const res = await fetch(`/api/events?t=${Date.now()}`, { cache: 'no-store' });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
         const json = await res.json();
-        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json.success && Array.isArray(json.data)) {
           const merged = mergeWithDefaultEvents(json.data, deletedIds);
           setRawEvents(merged);
           setEvents(computeAllChurchEvents(merged));
@@ -128,12 +144,30 @@ export const EventsCalendar: React.FC<EventsProps> = ({
         }
       }
     } catch (err) {
-      console.warn('Could not fetch events from server, falling back to storage:', err);
+      console.warn('Could not fetch events from /api/events:', err);
     }
+
+    // Fallback to static daily-events.json / canaan_master_data.json for static deployments
+    try {
+      const masterRes = await fetch(`/canaan_master_data.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (masterRes.ok) {
+        const masterJson = await masterRes.json();
+        const masterEvents = masterJson?.data?.events;
+        if (Array.isArray(masterEvents) && masterEvents.length > 0) {
+          const storedRaw = localStorage.getItem(STORAGE_EVENTS_KEY);
+          const storedParsed: ChurchEvent[] = storedRaw ? JSON.parse(storedRaw) : [];
+          const base = Array.isArray(storedParsed) && storedParsed.length > 0 ? storedParsed : masterEvents;
+          const merged = mergeWithDefaultEvents(base, deletedIds);
+          setRawEvents(merged);
+          setEvents(computeAllChurchEvents(merged));
+          localStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(merged));
+          return;
+        }
+      }
+    } catch {}
 
     try {
       const stored = localStorage.getItem(STORAGE_EVENTS_KEY);
-      const deletedIds: string[] = JSON.parse(localStorage.getItem(STORAGE_DELETED_KEY) || '[]');
       let baseList = INITIAL_DEFAULT_EVENTS;
       if (stored) {
         const parsed = JSON.parse(stored);
@@ -144,18 +178,15 @@ export const EventsCalendar: React.FC<EventsProps> = ({
       const merged = mergeWithDefaultEvents(baseList, deletedIds);
       setRawEvents(merged);
       setEvents(computeAllChurchEvents(merged));
+      localStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(merged));
     } catch (localErr) {
       console.warn('Error reading events from localStorage:', localErr);
     }
   }, []);
 
-  // Initial fetch and 1-minute time advancement ticker
+  // Initial fetch, external event listeners, and exact 00:00 California midnight daily scheduler
   useEffect(() => {
     loadEventsFromSource();
-
-    const interval = setInterval(() => {
-      setEvents(computeAllChurchEvents(rawEvents));
-    }, 60000);
 
     const handleCustomUpdate = () => {
       loadEventsFromSource();
@@ -164,17 +195,50 @@ export const EventsCalendar: React.FC<EventsProps> = ({
     window.addEventListener('canaan_events_updated', handleCustomUpdate);
     window.addEventListener('storage', handleCustomUpdate);
 
+    let midnightTimeout: ReturnType<typeof setTimeout>;
+    const scheduleNextMidnightRefresh = () => {
+      const ms = getMsUntilNextLAMidnight();
+      midnightTimeout = setTimeout(() => {
+        lastDateRef.current = getLosAngelesDateStr();
+        setRawEvents(prev => {
+          const pruned = pruneExpiredEvents(prev);
+          localStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(pruned));
+          setEvents(computeAllChurchEvents(pruned));
+          return pruned;
+        });
+        loadEventsFromSource();
+        scheduleNextMidnightRefresh();
+      }, ms);
+    };
+    scheduleNextMidnightRefresh();
+
     return () => {
-      clearInterval(interval);
+      clearTimeout(midnightTimeout);
       window.removeEventListener('canaan_events_updated', handleCustomUpdate);
       window.removeEventListener('storage', handleCustomUpdate);
     };
-  }, [loadEventsFromSource, rawEvents]);
+  }, [loadEventsFromSource]);
 
-  // Recalculate whenever rawEvents changes
+  // 1-minute ticker & sleep/wake date-rollover check + recalculate when rawEvents changes
   useEffect(() => {
     setEvents(computeAllChurchEvents(rawEvents));
-  }, [rawEvents]);
+
+    const interval = setInterval(() => {
+      const curDate = getLosAngelesDateStr();
+      if (curDate !== lastDateRef.current) {
+        lastDateRef.current = curDate;
+        const pruned = pruneExpiredEvents(rawEvents);
+        localStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(pruned));
+        setRawEvents(pruned);
+        setEvents(computeAllChurchEvents(pruned));
+        loadEventsFromSource();
+      } else {
+        setEvents(computeAllChurchEvents(rawEvents));
+      }
+    }, 60000);
+
+    return () => clearInterval(interval);
+  }, [rawEvents, loadEventsFromSource]);
 
   // Save Event (Add or Edit)
   const handleSaveEvent = async (savedEvent: ChurchEvent) => {
@@ -498,8 +562,8 @@ export const EventsCalendar: React.FC<EventsProps> = ({
 
             <p className="text-stone-600 text-base leading-relaxed">
               {lang === 'zh'
-                ? '加南新生基督教會各項定期聚會日程與靈修活動。定期聚會時間過後，系統將自動推算並顯示下一次的聚會日期與詳情。'
-                : 'Canaan Shin Sheng Christian Church gatherings and spiritual activities. Dates automatically advance to the next upcoming session once completed.'}
+                ? '加南新生基督教會各項定期聚會日程與靈修活動。每日凌晨 00:00 自動更新日程，定期聚會將自動推算下一次日期，過了當天的單次特別活動將自動刪除。'
+                : 'Canaan Shin Sheng Christian Church gatherings and spiritual activities. Updated daily at 00:00: recurring gatherings advance automatically, and past single-day events are automatically removed.'}
             </p>
           </div>
 

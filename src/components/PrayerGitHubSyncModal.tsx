@@ -91,7 +91,7 @@ export const PrayerGitHubSyncModal: React.FC<PrayerGitHubSyncModalProps> = ({
   });
   const [repoName, setRepoName] = useState(() => {
     return localStorage.getItem('canaan_github_repo') || 
-           localStorage.getItem('canaan_github_prayers_repo') || 'canaan20260817002';
+           localStorage.getItem('canaan_github_prayers_repo') || 'can0909001';
   });
   const [branch, setBranch] = useState(() => {
     return localStorage.getItem('canaan_github_branch') || 
@@ -144,14 +144,28 @@ export const PrayerGitHubSyncModal: React.FC<PrayerGitHubSyncModalProps> = ({
       .then(cfg => {
         if (!cfg) return;
         setHasServerToken(Boolean(cfg.hasServerToken));
+        let serverUpdated = false;
+        if (cfg.hasServerToken && cfg.updatedAt) {
+          try {
+            const lastServerTs = localStorage.getItem('canaan_github_server_token_ts');
+            if (lastServerTs !== cfg.updatedAt) {
+              localStorage.removeItem('canaan_github_pat');
+              localStorage.removeItem('canaan_github_sermons_pat');
+              localStorage.removeItem('canaan_github_prayers_pat');
+              localStorage.setItem('canaan_github_server_token_ts', cfg.updatedAt);
+              setGithubToken('');
+              serverUpdated = true;
+            }
+          } catch {}
+        }
         const savedOwner = localStorage.getItem('canaan_github_owner');
         const savedRepo = localStorage.getItem('canaan_github_repo');
-        if (cfg.owner && (!savedOwner || savedOwner === 'canaannewlife')) {
+        if (cfg.owner && (serverUpdated || !savedOwner || savedOwner === 'canaannewlife')) {
           setRepoOwner(cfg.owner);
           localStorage.setItem('canaan_github_owner', cfg.owner);
           localStorage.setItem('canaan_github_prayers_owner', cfg.owner);
         }
-        if (cfg.repo && (!savedRepo || savedRepo === 'canaan-shin-sheng-church')) {
+        if (cfg.repo && (serverUpdated || !savedRepo || savedRepo === 'canaan-shin-sheng-church' || savedRepo === 'canaan20260817002')) {
           setRepoName(cfg.repo);
           localStorage.setItem('canaan_github_repo', cfg.repo);
           localStorage.setItem('canaan_github_prayers_repo', cfg.repo);
@@ -302,7 +316,15 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${prayersJson};
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ token, owner, repo, branch: targetBranch })
-            }).then(() => setHasServerToken(true)).catch(() => {});
+            })
+              .then(r => (r.ok ? r.json() : null))
+              .then(saved => {
+                setHasServerToken(true);
+                if (saved?.updatedAt) {
+                  try { localStorage.setItem('canaan_github_server_token_ts', saved.updatedAt); } catch {}
+                }
+              })
+              .catch(() => {});
           }
           setPushSuccessResult({
             commitSha: result.commitSha || 'latest',
@@ -599,7 +621,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${prayersJson};
                     type="text"
                     value={repoOwner}
                     onChange={e => setRepoOwner(e.target.value)}
-                    placeholder="canaannewlife"
+                    placeholder="web310"
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
                   />
                 </div>
@@ -613,7 +635,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${prayersJson};
                     type="text"
                     value={repoName}
                     onChange={e => setRepoName(e.target.value)}
-                    placeholder="canaan-shin-sheng-church"
+                    placeholder="can0909001"
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
                   />
                 </div>

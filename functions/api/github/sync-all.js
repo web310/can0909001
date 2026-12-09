@@ -11,8 +11,8 @@ export async function onRequestPost(context) {
       });
     }
 
-    const targetOwner = owner || "canaannewlife";
-    const targetRepo = repo || "canaan-shin-sheng-church";
+    const targetOwner = owner || "web310";
+    const targetRepo = repo || "can0909001";
     const activeBranch = branch || "main";
 
     const sermonsList = Array.isArray(data?.sermons) ? data.sermons : [];

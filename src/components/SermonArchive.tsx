@@ -487,7 +487,7 @@ export const SermonArchive: React.FC<SermonProps> = ({ lang, adminEmail, onOpenG
               type="button"
               onClick={() => setIsGitHubModalOpen(true)}
               className="bg-slate-800/90 hover:bg-slate-750 text-amber-400 hover:text-amber-300 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center space-x-1.5 shadow-md border border-amber-500/40 hover:border-amber-400 transition-all shrink-0 cursor-pointer"
-              title={lang === 'zh' ? '同步主日講道最新 9 筆記錄至 GitHub 倉庫 (canaannewlife/canaan-shin-sheng-church)' : 'Sync Sunday Sermons Archive to GitHub Repo'}
+              title={lang === 'zh' ? '同步主日講道最新 9 筆記錄至 GitHub 倉庫 (web310/can0909001)' : 'Sync Sunday Sermons Archive to GitHub Repo (web310/can0909001)'}
             >
               <Github className="w-4 h-4 text-amber-400" />
               <span>{lang === 'zh' ? '講道 GitHub 同步' : 'Sync Sermons to GitHub'}</span>
