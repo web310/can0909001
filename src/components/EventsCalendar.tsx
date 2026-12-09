@@ -36,12 +36,43 @@ interface EventsProps {
 const STORAGE_EVENTS_KEY = 'canaan_events_data';
 const STORAGE_DELETED_KEY = 'canaan_deleted_event_ids';
 
+function mergeWithDefaultEvents(baseList: ChurchEvent[], deletedIds: string[]): ChurchEvent[] {
+  const existingMap = new Map<string, ChurchEvent>();
+  const merged: ChurchEvent[] = [];
+
+  for (const evt of baseList) {
+    if (!deletedIds.includes(evt.id)) {
+      const defMatch = INITIAL_DEFAULT_EVENTS.find(d => d.id === evt.id);
+      const enriched = defMatch
+        ? {
+            ...defMatch,
+            ...evt,
+            galleryImages: evt.galleryImages ?? defMatch.galleryImages,
+            mapLinks: evt.mapLinks ?? defMatch.mapLinks,
+            imageUrl: evt.imageUrl || defMatch.imageUrl
+          }
+        : evt;
+      existingMap.set(enriched.id, enriched);
+      merged.push(enriched);
+    }
+  }
+
+  for (const defEvt of INITIAL_DEFAULT_EVENTS) {
+    if (!deletedIds.includes(defEvt.id) && !existingMap.has(defEvt.id)) {
+      merged.unshift(defEvt);
+    }
+  }
+
+  return merged;
+}
+
 export const EventsCalendar: React.FC<EventsProps> = ({
   lang,
   adminEmail,
   onOpenAdminLogin,
   onOpenGlobalSync
 }) => {
+  const [failedThumbIds, setFailedThumbIds] = useState<Record<string, boolean>>({});
   const [rawEvents, setRawEvents] = useState<ChurchEvent[]>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_EVENTS_KEY);
@@ -49,7 +80,7 @@ export const EventsCalendar: React.FC<EventsProps> = ({
       if (stored) {
         const parsed: ChurchEvent[] = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.filter(e => !deletedIds.includes(e.id));
+          return mergeWithDefaultEvents(parsed, deletedIds);
         }
       }
       return INITIAL_DEFAULT_EVENTS.filter(e => !deletedIds.includes(e.id));
@@ -89,10 +120,10 @@ export const EventsCalendar: React.FC<EventsProps> = ({
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-          const filtered = json.data.filter((e: ChurchEvent) => !deletedIds.includes(e.id));
-          setRawEvents(filtered);
-          setEvents(computeAllChurchEvents(filtered));
-          localStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(filtered));
+          const merged = mergeWithDefaultEvents(json.data, deletedIds);
+          setRawEvents(merged);
+          setEvents(computeAllChurchEvents(merged));
+          localStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(merged));
           return;
         }
       }
@@ -110,9 +141,9 @@ export const EventsCalendar: React.FC<EventsProps> = ({
           baseList = parsed;
         }
       }
-      const filtered = baseList.filter(e => !deletedIds.includes(e.id));
-      setRawEvents(filtered);
-      setEvents(computeAllChurchEvents(filtered));
+      const merged = mergeWithDefaultEvents(baseList, deletedIds);
+      setRawEvents(merged);
+      setEvents(computeAllChurchEvents(merged));
     } catch (localErr) {
       console.warn('Error reading events from localStorage:', localErr);
     }
@@ -271,7 +302,21 @@ export const EventsCalendar: React.FC<EventsProps> = ({
       endHour = "210000";
     }
 
-    if (evt.time.includes('8:00 PM') || evt.time.includes('20:00')) {
+    const timeMatches = [...(evt.time || '').matchAll(/(\d{1,2}):(\d{2})\s*(AM|PM)/gi)];
+    if (timeMatches.length >= 1) {
+      const toHHMMSS = (m: RegExpMatchArray) => {
+        let h = parseInt(m[1], 10);
+        const min = m[2];
+        const mer = m[3].toUpperCase();
+        if (mer === 'PM' && h !== 12) h += 12;
+        if (mer === 'AM' && h === 12) h = 0;
+        return `${String(h).padStart(2, '0')}${min}00`;
+      };
+      startHour = toHHMMSS(timeMatches[0]);
+      if (timeMatches.length >= 2) {
+        endHour = toHHMMSS(timeMatches[1]);
+      }
+    } else if (evt.time.includes('8:00 PM') || evt.time.includes('20:00')) {
       startHour = "200000";
       endHour = "211500";
     } else if (evt.time.includes('7:30 PM') || evt.time.includes('19:30')) {
@@ -675,13 +720,52 @@ export const EventsCalendar: React.FC<EventsProps> = ({
                         </div>
                       )}
 
-                      {(evt.imageUrl || evt.id === 'event-1788806584933' || (evt.locationZh && evt.locationZh.includes('Robert Ryan'))) && (
+                      {(evt.imageUrl || (evt.galleryImages && evt.galleryImages.length > 0) || evt.id === 'event-1788806584933' || (evt.locationZh && evt.locationZh.includes('Robert Ryan'))) && (
                         <div className="inline-flex items-center space-x-1 text-xs font-semibold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-md border border-amber-200">
                           <span>🗺️</span>
-                          <span>{lang === 'zh' ? '附路線地圖' : 'With Trail Map'}</span>
+                          <span>
+                            {evt.galleryImages && evt.galleryImages.length > 1
+                              ? (lang === 'zh' ? `附路線地圖 · ${evt.galleryImages.length} 張實景` : `Map & ${evt.galleryImages.length} Photos`)
+                              : (lang === 'zh' ? '附路線地圖' : 'With Trail Map')}
+                          </span>
                         </div>
                       )}
                     </div>
+
+                    {/* Featured Map / Scenic Photo Preview Thumbnail on Card */}
+                    {(evt.imageUrl || (evt.galleryImages && evt.galleryImages.length > 0)) && !failedThumbIds[evt.id] && (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedDetailEvent(evt)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedDetailEvent(evt);
+                          }
+                        }}
+                        className="relative rounded-2xl overflow-hidden border border-stone-200 bg-stone-100 cursor-pointer group/thumb focus-visible:outline-2 focus-visible:outline-amber-700"
+                        title={lang === 'zh' ? '點擊查看路線圖與活動照片' : 'View route map & photos'}
+                      >
+                        <img
+                          src={evt.imageUrl || evt.galleryImages?.[0]?.url}
+                          alt={lang === 'zh' ? (evt.imageCaptionZh || evt.titleZh) : (evt.imageCaptionEn || evt.title)}
+                          referrerPolicy="no-referrer"
+                          onError={() => setFailedThumbIds(prev => ({ ...prev, [evt.id]: true }))}
+                          className="w-full h-36 object-cover transition-transform duration-300 group-hover/thumb:scale-[1.03]"
+                        />
+                        <div className="bg-gradient-to-t from-black/80 via-black/30 to-transparent absolute inset-0 flex items-end justify-between p-2.5">
+                          <span className="text-[11px] font-semibold text-white tracking-wide truncate pr-2">
+                            {lang === 'zh' ? '路線圖與集合指引' : 'Route Map & Trail Guide'}
+                          </span>
+                          {evt.galleryImages && evt.galleryImages.length > 1 && (
+                            <span className="text-[11px] font-semibold text-amber-200 tabular-nums shrink-0">
+                              {evt.galleryImages.length} {lang === 'zh' ? '張相片' : 'photos'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Title & Description */}
                     <div className="space-y-2">
@@ -696,7 +780,7 @@ export const EventsCalendar: React.FC<EventsProps> = ({
                       {(() => {
                         const rawDesc = lang === 'zh' ? (evt.descriptionZh || evt.description) : (evt.description || evt.descriptionZh);
                         const isLong = rawDesc.length > 60 || rawDesc.includes('\n');
-                        const hasMap = !!(evt.imageUrl || evt.id === 'event-1788806584933' || (evt.locationZh && evt.locationZh.includes('Robert Ryan')));
+                        const hasMap = !!(evt.imageUrl || (evt.galleryImages && evt.galleryImages.length > 0) || evt.id === 'event-1788806584933' || (evt.locationZh && evt.locationZh.includes('Robert Ryan')));
                         // First line preview or first 50 chars
                         const previewLine = rawDesc.split('\n')[0].trim();
                         const snippet = isLong ? (previewLine.length > 55 ? previewLine.slice(0, 52).trim() : previewLine) : rawDesc;

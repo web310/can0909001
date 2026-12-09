@@ -1,4 +1,4 @@
-import { ChurchEvent, EventCategory } from '../types';
+import { ChurchEvent, EventCategory, EventGalleryImage, EventMapLink } from '../types';
 import { INITIAL_DEFAULT_EVENTS } from '../data/eventsData';
 
 export interface ComputedChurchEvent {
@@ -24,6 +24,8 @@ export interface ComputedChurchEvent {
   imageUrl?: string;
   imageCaptionZh?: string;
   imageCaptionEn?: string;
+  galleryImages?: EventGalleryImage[];
+  mapLinks?: EventMapLink[];
   isToday?: boolean;
   daysUntil: number;
   order?: number;
