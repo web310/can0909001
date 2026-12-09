@@ -1,8 +1,10 @@
 {
   "dateStr": "2026-12-09",
   "timezone": "America/Los_Angeles",
-  "updatedAt": "2026-12-09T17:03:08.507Z",
+  "updatedAt": "2026-12-09T09:38:40.231Z",
   "totalEvents": 5,
+  "prunedCount": 0,
+  "prunedEventIds": [],
   "events": [
     {
       "id": "event-20261212-kfb-hike",
