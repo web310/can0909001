@@ -77,11 +77,11 @@ export const CHURCH_INFO = {
 };
 
 export const WEEKLY_BIBLE_READING = {
-  "memoryVerseZh": "約書亞吩咐百姓說：「你們要自潔，因為明天耶和華必在你們中間行奇事。」（約書亞記 3:5）",
-  "memoryVerseEn": "Joshua told the people, 'Consecrate yourselves, for tomorrow the Lord will do amazing things among you.' (Joshua 3:5)",
-  "verseReference": "約書亞記 3:5",
-  "verseReferenceZh": "約書亞記 3:5",
-  "verseReferenceEn": "Joshua 3:5"
+  "memoryVerseZh": "道成了肉身，住在我們中間，充充滿滿的有恩典有真理。我們也見過他的榮光，正是父獨生子的榮光。（約翰福音 1:14）",
+  "memoryVerseEn": "The Word became flesh and made his dwelling among us. We have seen his glory, the glory of the one and only Son, who came from the Father, full of grace and truth. (John 1:14)",
+  "verseReference": "約翰福音 1:14",
+  "verseReferenceZh": "約翰福音 1:14",
+  "verseReferenceEn": "John 1:14"
 };
 
 export const WEEKLY_SCHEDULE = [

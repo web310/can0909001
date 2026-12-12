@@ -56,7 +56,7 @@ export function sanitizeAndLimitSermons(sermons: Sermon[]): Sermon[] {
 export function getMasterDataFingerprint(): string {
   try {
     return `${SERMONS_DATA_VERSION}::` + INITIAL_SERMONS.map(s => 
-      `${s.id}:${s.date}:${s.titleZh}:${s.speakerZh}:${s.videoUrl || ''}:${s.videoPasscode || ''}:${s.showVideo !== false}:${s.showAudio !== false}`
+      `${s.id}:${s.date}:${s.titleZh}:${s.speakerZh}:${s.pdfUrl || ''}:${s.videoUrl || ''}:${s.videoPasscode || ''}:${s.showVideo !== false}:${s.showAudio !== false}`
     ).join('|');
   } catch {
     return `${SERMONS_DATA_VERSION}::${INITIAL_SERMONS.length}`;

@@ -789,6 +789,19 @@ export const SermonArchive: React.FC<SermonProps> = ({ lang, adminEmail, onOpenG
                       <span>{lang === 'zh' ? '證道大綱與經文' : 'Sermon Notes'}</span>
                     )}
                   </button>
+
+                  {sermon.pdfUrl && (
+                    <a
+                      href={sermon.pdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-center space-x-1.5 bg-slate-700 hover:bg-slate-600 text-amber-300 py-2.5 px-3 rounded-xl text-xs font-semibold border border-amber-500/30 transition-colors shrink-0"
+                      title={lang === 'zh' ? '開啟主日週報與講道 PDF' : 'Open Sunday Bulletin & Sermon PDF'}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>PDF</span>
+                    </a>
+                  )}
                 </div>
               </div>
             );
@@ -1220,13 +1233,26 @@ export const SermonArchive: React.FC<SermonProps> = ({ lang, adminEmail, onOpenG
                       <span>{lang === 'zh' ? '經文與證道綱要' : 'Scripture & Outline'}</span>
                     </div>
 
-                    <button
-                      onClick={handleShare}
-                      className="text-xs text-slate-300 hover:text-white flex items-center space-x-1 bg-slate-700 px-2.5 py-1 rounded-lg"
-                    >
-                      {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
-                      <span>{copiedLink ? (lang === 'zh' ? '已複製' : 'Copied') : (lang === 'zh' ? '分享訊息' : 'Share')}</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {selectedSermon.pdfUrl && (
+                        <a
+                          href={selectedSermon.pdfUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-amber-300 hover:text-amber-200 flex items-center space-x-1 bg-amber-950/60 border border-amber-500/40 px-2.5 py-1 rounded-lg transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{lang === 'zh' ? '講道週報 PDF' : 'Bulletin PDF'}</span>
+                        </a>
+                      )}
+                      <button
+                        onClick={handleShare}
+                        className="text-xs text-slate-300 hover:text-white flex items-center space-x-1 bg-slate-700 px-2.5 py-1 rounded-lg"
+                      >
+                        {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+                        <span>{copiedLink ? (lang === 'zh' ? '已複製' : 'Copied') : (lang === 'zh' ? '分享訊息' : 'Share')}</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="space-y-2">
@@ -1241,7 +1267,7 @@ export const SermonArchive: React.FC<SermonProps> = ({ lang, adminEmail, onOpenG
                   {((selectedSermon.pointsZh && selectedSermon.pointsZh.length > 0) || (selectedSermon.points && selectedSermon.points.length > 0)) && (
                     <div className="pt-2">
                       <div className="text-xs font-bold text-slate-200 mb-2">
-                        {lang === 'zh' ? '證道三大要點：' : 'Key Message Points:'}
+                        {lang === 'zh' ? '證道大綱要點：' : 'Message Outline:'}
                       </div>
                       <ol className="space-y-1.5 text-xs text-slate-300 list-decimal list-inside">
                         {((lang === 'zh' ? selectedSermon.pointsZh : selectedSermon.points) || []).map((pt, idx) => (
