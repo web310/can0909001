@@ -4,7 +4,7 @@ import { ChurchEvent } from '../types';
 // CANAAN SHIN SHENG CHRISTIAN CHURCH - EVENTS & GATHERINGS MASTER DATA
 // Auto-generated & Synced for GitHub Repository & Cloudflare Pages Deployment
 // Daily 00:00 America/Los_Angeles Schedule Date: 2026-12-12
-// Updated at: 2026-12-12T23:50:32.038Z
+// Updated at: 2026-12-13T04:22:38.107Z
 // Total Events: 5
 // ============================================================================
 
@@ -142,10 +142,10 @@ export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = [
     "titleZh": "細胞小組團契",
     "time": "2:00 PM - 4:00 PM",
     "timeZh": "星期六 下午 2:00 - 4:00",
-    "location": "Church Fellowship Hall / Member Homes",
-    "locationZh": "教會副堂 / 弟兄姊妹家中",
-    "description": "Bi-monthly cell group fellowship featuring Bible discussion, life sharing, mutual caring, and warm fellowship.",
-    "descriptionZh": "每個月第 1 與第 3 個星期六舉行，深入查考聖經、分享生活點滴、彼此代禱扶持，建立緊密的屬靈家庭。",
+    "location": "Canaan Shin Sheng Christian Church (25226 S Western Ave, Harbor City)",
+    "locationZh": "加南新生基督教會 (25226 S Western Ave, Harbor City)",
+    "description": "Topic: Thorn and Grace — David (Snacks & Fruit After)\n• Date & Time: Saturday, December 19, 2026, 2:00 PM – 4:00 PM\n• Location: Canaan Shin Sheng Christian Church (25226 S Western Ave, Harbor City, CA 90710)\n• Theme: Thorn and Grace — David\n• Refreshments: Snacks and fresh fruit will be served after the meeting. Everyone is warmly invited to join!",
+    "descriptionZh": "主題：刺與恩典 — David（會後有點心和水果）\n• 聚會時間：2026年12月19日 (禮拜六) 下午 2:00 - 4:00\n• 聚會地點：加南新生基督教會 (25226 S Western Ave, Harbor City, CA 90710)\n• 本次主題：刺與恩典 — David\n• 茶點招待：會後備有點心和水果，請弟兄姊妹踴躍參加！",
     "recurrenceRuleZh": "每個月的第一和第三個星期六 下午 2:00",
     "recurrenceRuleEn": "1st & 3rd Saturday of every month at 2:00 PM",
     "recurrenceType": "biweekly_month",

@@ -290,22 +290,32 @@ export function getNextCellGroupSaturday(now: Date = new Date()): ComputedChurch
   }
 
   const { target, ordinalZh, ordinalEn } = result;
+  const targetDateStr = toISODate(target);
   const daysUntil = getDaysUntil(target, now);
+  const isDec19Special = targetDateStr === '2026-12-19';
 
   return {
-    id: `cell-${toISODate(target)}`,
+    id: `cell-${targetDateStr}`,
     category: 'fellowship',
     title: 'Cell Group Fellowship',
     titleZh: '細胞小組團契',
-    date: toISODate(target),
+    date: targetDateStr,
     dateFormattedZh: formatDate(target, 'zh'),
     dateFormattedEn: formatDate(target, 'en'),
     time: '2:00 PM - 4:00 PM',
     timeZh: '星期六 下午 2:00 - 4:00',
-    location: 'Church Fellowship Hall / Member Homes',
-    locationZh: '教會副堂 / 弟兄姊妹家中',
-    description: 'Bi-monthly cell group fellowship featuring Bible discussion, life sharing, mutual caring, and warm fellowship.',
-    descriptionZh: '每個月第 1 與第 3 個星期六舉行，深入查考聖經、分享生活點滴、彼此代禱扶持，建立緊密的屬靈家庭。',
+    location: isDec19Special
+      ? 'Canaan Shin Sheng Christian Church (25226 S Western Ave, Harbor City)'
+      : 'Church Fellowship Hall / Member Homes',
+    locationZh: isDec19Special
+      ? '加南新生基督教會 (25226 S Western Ave, Harbor City)'
+      : '教會副堂 / 弟兄姊妹家中',
+    description: isDec19Special
+      ? 'Topic: Thorn and Grace — David (Snacks & Fruit After)\n• Date & Time: Saturday, December 19, 2026, 2:00 PM – 4:00 PM\n• Location: Canaan Shin Sheng Christian Church (25226 S Western Ave, Harbor City, CA 90710)\n• Theme: Thorn and Grace — David\n• Refreshments: Snacks and fresh fruit will be served after the meeting. Everyone is warmly invited to join!'
+      : 'Bi-monthly cell group fellowship featuring Bible discussion, life sharing, mutual caring, and warm fellowship.',
+    descriptionZh: isDec19Special
+      ? '主題：刺與恩典 — David（會後有點心和水果）\n• 聚會時間：2026年12月19日 (禮拜六) 下午 2:00 - 4:00\n• 聚會地點：加南新生基督教會 (25226 S Western Ave, Harbor City, CA 90710)\n• 本次主題：刺與恩典 — David\n• 茶點招待：會後備有點心和水果，請弟兄姊妹踴躍參加！'
+      : '每個月第 1 與第 3 個星期六舉行，深入查考聖經、分享生活點滴、彼此代禱扶持，建立緊密的屬靈家庭。',
     recurrenceRuleZh: '每個月的第一和第三個星期六 下午 2:00',
     recurrenceRuleEn: '1st & 3rd Saturday of every month at 2:00 PM',
     ordinalTextZh: ordinalZh,
@@ -428,6 +438,8 @@ export function computeSingleEvent(evt: ChurchEvent, now: Date = new Date()): Co
 
   if (evt.id === 'cell-group' && (!evt.recurrenceType || evt.recurrenceType === 'biweekly_month')) {
     const base = getNextCellGroupSaturday(now);
+    const isDec19Active = base.date === '2026-12-19';
+    const hasExpiredDec19Text = !isDec19Active && Boolean(evt.descriptionZh?.includes('刺與恩典'));
     return {
       ...base,
       ...evt,
@@ -436,10 +448,10 @@ export function computeSingleEvent(evt: ChurchEvent, now: Date = new Date()): Co
       titleZh: evt.titleZh || base.titleZh,
       time: evt.time || base.time,
       timeZh: evt.timeZh || base.timeZh,
-      location: evt.location || base.location,
-      locationZh: evt.locationZh || base.locationZh,
-      description: evt.description || base.description,
-      descriptionZh: evt.descriptionZh || base.descriptionZh,
+      location: isDec19Active || hasExpiredDec19Text ? base.location : (evt.location || base.location),
+      locationZh: isDec19Active || hasExpiredDec19Text ? base.locationZh : (evt.locationZh || base.locationZh),
+      description: isDec19Active || hasExpiredDec19Text ? base.description : (evt.description || base.description),
+      descriptionZh: isDec19Active || hasExpiredDec19Text ? base.descriptionZh : (evt.descriptionZh || base.descriptionZh),
       recurrenceRuleZh: evt.recurrenceRuleZh || base.recurrenceRuleZh,
       recurrenceRuleEn: evt.recurrenceRuleEn || base.recurrenceRuleEn,
       zoomId: evt.zoomId ?? base.zoomId,

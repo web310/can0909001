@@ -82,7 +82,20 @@ function main() {
   const todayLA = getArgDate();
   const currentEvents = loadCurrentEvents();
   const removedEvents = currentEvents.filter((evt) => isEventExpired(evt, todayLA));
-  const activeEvents = currentEvents.filter((evt) => !isEventExpired(evt, todayLA));
+  const activeEvents = currentEvents
+    .filter((evt) => !isEventExpired(evt, todayLA))
+    .map((evt) => {
+      if (evt?.id === 'cell-group' && todayLA > '2026-12-19' && evt.descriptionZh?.includes('刺與恩典')) {
+        return {
+          ...evt,
+          location: 'Church Fellowship Hall / Member Homes',
+          locationZh: '教會副堂 / 弟兄姊妹家中',
+          description: 'Bi-monthly cell group fellowship featuring Bible discussion, life sharing, mutual caring, and warm fellowship.',
+          descriptionZh: '每個月第 1 與第 3 個星期六舉行，深入查考聖經、分享生活點滴、彼此代禱扶持，建立緊密的屬靈家庭。',
+        };
+      }
+      return evt;
+    });
   const nowIso = new Date().toISOString();
 
   // 1. Write src/data/eventsData.ts
