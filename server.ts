@@ -3901,7 +3901,24 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
       const workflowDevotionPath = path.join(process.cwd(), ".github", "workflows", "daily-devotion.yml");
       const workflowEventsPath = path.join(process.cwd(), ".github", "workflows", "daily-events.yml");
 
+      const cfAdminPath = path.join(process.cwd(), "functions", "api", "admin", "[[route]].js");
       const cloudflareSermonsPath = path.join(process.cwd(), "functions", "api", "sermons.js");
+      const appFilesToSync = [
+        "server.ts",
+        "src/App.tsx",
+        "src/lib/adminAuth.ts",
+        "src/components/Navbar.tsx",
+        "src/components/AdminLoginModal.tsx",
+        "src/components/AdminSecurityModal.tsx",
+        "src/components/GlobalGitHubSyncModal.tsx",
+        "src/components/SermonGitHubSyncModal.tsx",
+        "src/components/PrayerGitHubSyncModal.tsx",
+      ]
+        .map((relPath) => {
+          const fullPath = path.join(process.cwd(), relPath);
+          return fs.existsSync(fullPath) ? { path: relPath, content: fs.readFileSync(fullPath, "utf-8") } : null;
+        })
+        .filter((item): item is { path: string; content: string } => Boolean(item));
 
       const existingGalleryPath = path.join(process.cwd(), "src", "data", "galleryData.ts");
       const existingBulletinPath = path.join(process.cwd(), "src", "data", "bulletinData.ts");
@@ -3925,6 +3942,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
         ...(fs.existsSync(cfEventsPath) ? [{ path: "functions/api/events.js", content: fs.readFileSync(cfEventsPath, "utf-8") }] : []),
         ...(fs.existsSync(cfDevotionTodayPath) ? [{ path: "functions/api/daily-devotion/today.js", content: fs.readFileSync(cfDevotionTodayPath, "utf-8") }] : []),
         ...(fs.existsSync(cfDevotionGetPath) ? [{ path: "functions/api/daily-devotion/get.js", content: fs.readFileSync(cfDevotionGetPath, "utf-8") }] : []),
+        ...(fs.existsSync(cfAdminPath) ? [{ path: "functions/api/admin/[[route]].js", content: fs.readFileSync(cfAdminPath, "utf-8") }] : []),
         ...(fs.existsSync(updateDevotionScriptPath) ? [{ path: "scripts/update-daily-devotion.mjs", content: fs.readFileSync(updateDevotionScriptPath, "utf-8") }] : []),
         ...(fs.existsSync(updateEventsScriptPath) ? [{ path: "scripts/update-daily-events.mjs", content: fs.readFileSync(updateEventsScriptPath, "utf-8") }] : []),
         { path: "src/data/eventsData.ts", content: eventsTs },
@@ -3937,8 +3955,35 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
         ...(fs.existsSync(dailyDevotionCachePath) ? [{ path: "src/data/daily_devotions_cache.json", content: fs.readFileSync(dailyDevotionCachePath, "utf-8") }] : []),
         ...(fs.existsSync(publicDailyDevotionPath) ? [{ path: "public/daily-devotion.json", content: fs.readFileSync(publicDailyDevotionPath, "utf-8") }] : []),
         ...(fs.existsSync(publicDailyEventsPath) ? [{ path: "public/daily-events.json", content: fs.readFileSync(publicDailyEventsPath, "utf-8") }] : []),
+        ...appFilesToSync,
         { path: "public/canaan_master_data.json", content: masterBackupJson }
       ];
+
+      // Fetch remote tree once so unchanged files are skipped and known SHAs avoid extra GET calls
+      const remoteBlobShaMap = new Map<string, string>();
+      try {
+        const treeRes = await githubFetchWithAuth(
+          `https://api.github.com/repos/${owner}/${repo}/git/trees/${activeBranch}?recursive=1&_nocache=${Date.now()}`,
+          cleanToken
+        );
+        if (treeRes.ok) {
+          const treeJson: any = await treeRes.json();
+          if (Array.isArray(treeJson?.tree)) {
+            for (const entry of treeJson.tree) {
+              if (entry?.type === "blob" && typeof entry.path === "string" && typeof entry.sha === "string") {
+                remoteBlobShaMap.set(entry.path, entry.sha);
+              }
+            }
+          }
+        }
+      } catch {
+        // Fallback to per-file GET if recursive tree lookup fails
+      }
+
+      const computeGitBlobSha = (content: string): string => {
+        const buf = Buffer.from(content, "utf-8");
+        return crypto.createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
+      };
 
       // Update files sequentially via GitHub REST API
       let lastSha = "latest";
@@ -3947,16 +3992,24 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
       const syncedFilePaths: string[] = [];
 
       for (const f of files) {
-        // Fetch current sha
-        let fileSha: string | undefined = undefined;
-        try {
-          const getRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}?ref=${activeBranch}`, cleanToken);
-          if (getRes.ok) {
-            const info: any = await getRes.json();
-            fileSha = info.sha;
+        const localBlobSha = computeGitBlobSha(f.content);
+        const existingRemoteSha = remoteBlobShaMap.get(f.path);
+        if (existingRemoteSha && existingRemoteSha === localBlobSha) {
+          syncedFilePaths.push(f.path);
+          continue;
+        }
+
+        let fileSha: string | undefined = existingRemoteSha;
+        if (!fileSha) {
+          try {
+            const getRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}?ref=${activeBranch}`, cleanToken);
+            if (getRes.ok) {
+              const info: any = await getRes.json();
+              fileSha = info.sha;
+            }
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
         }
 
         const base64Content = Buffer.from(f.content, "utf-8").toString("base64");
@@ -5059,10 +5112,53 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
   // ============================================================================
   const ADMIN_USERS_FILE = path.join(process.cwd(), "data", "admin_users.json");
   const ADMIN_SECURITY_FILE = path.join(process.cwd(), "data", "admin_security.json");
+  const ADMIN_SECURITY_POLICY_FILE = path.join(process.cwd(), "data", "admin_security_policy.json");
   const EMAIL_FORMAT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  const MAX_FAILS_BEFORE_LOCK = 3;
-  const LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
-  const MAX_LOCKS_BEFORE_BLACKLIST = 3;
+  const DEFAULT_IP_SECURITY_POLICY = {
+    enabled: true,
+    maxFailsBeforeLock: 3,
+    lockDurationMinutes: 15,
+    maxLocksBeforeBlacklist: 3,
+  };
+
+  interface IpSecurityPolicy {
+    enabled: boolean;
+    maxFailsBeforeLock: number;
+    lockDurationMinutes: number;
+    maxLocksBeforeBlacklist: number;
+  }
+
+  function sanitizeIpSecurityPolicy(raw: any): IpSecurityPolicy {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const clamp = (val: any, min: number, max: number, def: number) => {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.round(n)));
+    };
+    return {
+      enabled: typeof src.enabled === "boolean" ? src.enabled : DEFAULT_IP_SECURITY_POLICY.enabled,
+      maxFailsBeforeLock: clamp(src.maxFailsBeforeLock, 1, 20, DEFAULT_IP_SECURITY_POLICY.maxFailsBeforeLock),
+      lockDurationMinutes: clamp(src.lockDurationMinutes, 1, 1440, DEFAULT_IP_SECURITY_POLICY.lockDurationMinutes),
+      maxLocksBeforeBlacklist: clamp(src.maxLocksBeforeBlacklist, 1, 20, DEFAULT_IP_SECURITY_POLICY.maxLocksBeforeBlacklist),
+    };
+  }
+
+  function loadIpSecurityPolicy(): IpSecurityPolicy {
+    try {
+      if (fs.existsSync(ADMIN_SECURITY_POLICY_FILE)) {
+        const raw = fs.readFileSync(ADMIN_SECURITY_POLICY_FILE, "utf-8");
+        return sanitizeIpSecurityPolicy(JSON.parse(raw));
+      }
+    } catch (e) {
+      console.warn("Notice reading admin_security_policy.json:", e);
+    }
+    return { ...DEFAULT_IP_SECURITY_POLICY };
+  }
+
+  function saveIpSecurityPolicy(policy: IpSecurityPolicy) {
+    ensureDataDir();
+    fs.writeFileSync(ADMIN_SECURITY_POLICY_FILE, JSON.stringify(policy, null, 2), "utf-8");
+  }
 
   interface StoredAdminUser {
     email: string;
@@ -5269,7 +5365,9 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
     lockCount: number;
     failedAttempts: number;
     blacklistReason: string | null;
+    policy: IpSecurityPolicy;
   } {
+    const policy = loadIpSecurityPolicy();
     const map = loadIpSecurityMap();
     const rec = map[ip];
     if (!rec) {
@@ -5282,6 +5380,7 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         lockCount: 0,
         failedAttempts: 0,
         blacklistReason: null,
+        policy,
       };
     }
 
@@ -5295,11 +5394,12 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         lockCount: rec.lockCount,
         failedAttempts: rec.failedAttempts,
         blacklistReason: rec.blacklistReason,
+        policy,
       };
     }
 
     const now = Date.now();
-    if (rec.lockedUntil && rec.lockedUntil > now) {
+    if (policy.enabled && rec.lockedUntil && rec.lockedUntil > now) {
       return {
         allowed: false,
         blacklisted: false,
@@ -5309,6 +5409,7 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         lockCount: rec.lockCount,
         failedAttempts: rec.failedAttempts,
         blacklistReason: null,
+        policy,
       };
     }
 
@@ -5327,10 +5428,12 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
       lockCount: rec.lockCount,
       failedAttempts: rec.failedAttempts,
       blacklistReason: null,
+      policy,
     };
   }
 
   function recordIpFailure(ip: string, email: string, reason: string) {
+    const policy = loadIpSecurityPolicy();
     const map = loadIpSecurityMap();
     const rec = map[ip] ? { ...map[ip] } : createEmptyIpRecord(ip);
     const now = Date.now();
@@ -5345,6 +5448,13 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
       rec.lastAttemptEmail = email;
     }
 
+    if (!policy.enabled) {
+      appendIpHistory(rec, { at: nowIso, event: "AUTH_FAIL", email, detail: `${reason}（自動 IP 鎖定目前停用）` });
+      map[ip] = rec;
+      saveIpSecurityMap(map);
+      return rec;
+    }
+
     if (rec.blacklisted) {
       appendIpHistory(rec, { at: nowIso, event: "BLOCKED_ATTEMPT", email, detail: reason });
       map[ip] = rec;
@@ -5352,11 +5462,11 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
       return rec;
     }
 
-    // If IP was already locked 3 times and fails again -> blacklist permanently until admin unblocks
-    if (rec.lockCount >= MAX_LOCKS_BEFORE_BLACKLIST) {
+    // If IP was already locked maxLocksBeforeBlacklist times and fails again -> blacklist permanently until admin unblocks
+    if (rec.lockCount >= policy.maxLocksBeforeBlacklist) {
       rec.blacklisted = true;
       rec.blacklistedAt = nowIso;
-      rec.blacklistReason = `已被鎖定 ${MAX_LOCKS_BEFORE_BLACKLIST} 次後再次失敗 (${reason})`;
+      rec.blacklistReason = `已被鎖定 ${policy.maxLocksBeforeBlacklist} 次後再次失敗 (${reason})`;
       rec.lockedUntil = null;
       rec.failedAttempts += 1;
       appendIpHistory(rec, { at: nowIso, event: "BLACKLISTED", email, detail: rec.blacklistReason });
@@ -5366,20 +5476,20 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
     }
 
     rec.failedAttempts += 1;
-    if (rec.failedAttempts >= MAX_FAILS_BEFORE_LOCK) {
+    if (rec.failedAttempts >= policy.maxFailsBeforeLock) {
       rec.lockCount += 1;
       rec.failedAttempts = 0;
-      rec.lockedUntil = now + LOCK_DURATION_MS;
+      rec.lockedUntil = now + policy.lockDurationMinutes * 60 * 1000;
       appendIpHistory(rec, {
         at: nowIso,
-        event: `IP_LOCKED_${rec.lockCount}_OF_${MAX_LOCKS_BEFORE_BLACKLIST}`,
+        event: `IP_LOCKED_${rec.lockCount}_OF_${policy.maxLocksBeforeBlacklist}`,
         email,
-        detail: `連續失敗 ${MAX_FAILS_BEFORE_LOCK} 次，鎖定 15 分鐘 (${reason})`,
+        detail: `連續失敗 ${policy.maxFailsBeforeLock} 次，鎖定 ${policy.lockDurationMinutes} 分鐘 (${reason})`,
       });
     } else {
       appendIpHistory(rec, {
         at: nowIso,
-        event: `AUTH_FAIL_${rec.failedAttempts}_OF_${MAX_FAILS_BEFORE_LOCK}`,
+        event: `AUTH_FAIL_${rec.failedAttempts}_OF_${policy.maxFailsBeforeLock}`,
         email,
         detail: reason,
       });
@@ -5555,30 +5665,32 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
     if (!verified.valid || !verified.admin) {
       const updatedRec = recordIpFailure(ip, emailRaw, "管理員帳號或密碼錯誤");
       const postSec = evaluateIpSecurity(ip);
+      const activePolicy = postSec.policy;
 
       if (updatedRec.blacklisted) {
         return res.status(403).json({
           success: false,
           code: "IP_BLACKLISTED",
-          error: "此 IP 已被鎖定 3 次且再次登入失敗，現已自動列入黑名單！需要有效管理員登入後方可解除封鎖。",
+          error: `此 IP 已被鎖定 ${activePolicy.maxLocksBeforeBlacklist} 次且再次登入失敗，現已自動列入黑名單！需要有效管理員登入後方可解除封鎖。`,
           ipSecurity: postSec,
         });
       }
 
-      if (updatedRec.lockedUntil && updatedRec.lockedUntil > Date.now()) {
+      if (activePolicy.enabled && updatedRec.lockedUntil && updatedRec.lockedUntil > Date.now()) {
         return res.status(423).json({
           success: false,
           code: "IP_LOCKED",
-          error: `連續失敗 3 次，此 IP 位址已鎖定 15 分鐘（累計鎖定第 ${updatedRec.lockCount} / ${MAX_LOCKS_BEFORE_BLACKLIST} 次；若鎖定 3 次後再失敗將列入黑名單）。`,
+          error: `連續失敗 ${activePolicy.maxFailsBeforeLock} 次，此 IP 位址已鎖定 ${activePolicy.lockDurationMinutes} 分鐘（累計鎖定第 ${updatedRec.lockCount} / ${activePolicy.maxLocksBeforeBlacklist} 次；若鎖定 ${activePolicy.maxLocksBeforeBlacklist} 次後再失敗將列入黑名單）。`,
           ipSecurity: postSec,
         });
       }
 
-      const remaining = Math.max(0, MAX_FAILS_BEFORE_LOCK - updatedRec.failedAttempts);
-      const lockWarning =
-        updatedRec.lockCount >= MAX_LOCKS_BEFORE_BLACKLIST
-          ? "此 IP 已曾被鎖定 3 次，若再次失敗將立即列入黑名單！"
-          : `再失敗 ${remaining} 次將鎖定此 IP 位址 15 分鐘（目前累計鎖定 ${updatedRec.lockCount}/${MAX_LOCKS_BEFORE_BLACKLIST} 次）。`;
+      const remaining = Math.max(0, activePolicy.maxFailsBeforeLock - updatedRec.failedAttempts);
+      const lockWarning = !activePolicy.enabled
+        ? ""
+        : updatedRec.lockCount >= activePolicy.maxLocksBeforeBlacklist
+        ? `此 IP 已曾被鎖定 ${activePolicy.maxLocksBeforeBlacklist} 次，若再次失敗將立即列入黑名單！`
+        : `再失敗 ${remaining} 次將鎖定此 IP 位址 ${activePolicy.lockDurationMinutes} 分鐘（目前累計鎖定 ${updatedRec.lockCount}/${activePolicy.maxLocksBeforeBlacklist} 次）。`;
 
       const envAdmin = getEnvAdminConfig();
       const envHint =
@@ -5881,6 +5993,7 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
 
   // 9. IP Lockout & Blacklist Security Management Routes (Authenticated Admins Only)
   app.get("/api/admin/security/ips", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    const policy = loadIpSecurityPolicy();
     const map = loadIpSecurityMap();
     const now = Date.now();
     let changed = false;
@@ -5890,7 +6003,7 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         rec.lockedUntil = null;
         changed = true;
       }
-      const isLocked = Boolean(rec.lockedUntil && rec.lockedUntil > now);
+      const isLocked = Boolean(policy.enabled && rec.lockedUntil && rec.lockedUntil > now);
       return {
         ...rec,
         isLocked,
@@ -5911,7 +6024,55 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
     return res.json({
       success: true,
       currentClientIp: getClientIp(req),
+      policy,
       records,
+    });
+  });
+
+  app.post("/api/admin/security/policy", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    const updated = sanitizeIpSecurityPolicy(req.body);
+    saveIpSecurityPolicy(updated);
+    return res.json({
+      success: true,
+      message: updated.enabled
+        ? `已更新 IP 封鎖設定：連續失敗 ${updated.maxFailsBeforeLock} 次鎖定 ${updated.lockDurationMinutes} 分鐘，累計鎖定 ${updated.maxLocksBeforeBlacklist} 次後列黑名單。`
+        : "已暫停自動 IP 錯誤鎖定防護。",
+      policy: updated,
+    });
+  });
+
+  app.post("/api/admin/security/block", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    const targetIp = typeof req.body?.ip === "string" ? req.body.ip.trim().replace(/^::ffff:/i, "") : "";
+    const reason = typeof req.body?.reason === "string" && req.body.reason.trim()
+      ? req.body.reason.trim()
+      : `由管理員 ${req.admin!.email} 手動封鎖`;
+    if (!targetIp || targetIp.length > 64) {
+      return res.status(400).json({ success: false, error: "請輸入有效的 IP 位址。" });
+    }
+    if (targetIp === getClientIp(req)) {
+      return res.status(400).json({ success: false, error: "無法封鎖您目前正在使用的 IP 位址。" });
+    }
+
+    const map = loadIpSecurityMap();
+    const rec = map[targetIp] ? { ...map[targetIp] } : createEmptyIpRecord(targetIp);
+    const nowIso = new Date().toISOString();
+    rec.blacklisted = true;
+    rec.blacklistedAt = nowIso;
+    rec.blacklistReason = reason;
+    rec.lockedUntil = null;
+    appendIpHistory(rec, {
+      at: nowIso,
+      event: "BLOCKED_BY_ADMIN",
+      email: req.admin!.email,
+      detail: reason,
+    });
+    map[targetIp] = rec;
+    saveIpSecurityMap(map);
+
+    return res.json({
+      success: true,
+      message: `已將 IP ${targetIp} 加入黑名單封鎖。`,
+      record: rec,
     });
   });
 
