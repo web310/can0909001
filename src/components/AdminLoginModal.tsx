@@ -182,6 +182,12 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   };
 
   const isIpBlockedOrLocked = Boolean(ipSecurity?.blacklisted || (ipSecurity?.locked && lockCountdownSec > 0));
+  const activePolicy = ipSecurity?.policy || {
+    enabled: true,
+    maxFailsBeforeLock: 3,
+    lockDurationMinutes: 15,
+    maxLocksBeforeBlacklist: 3,
+  };
 
   const handleBootstrap = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -352,8 +358,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                   <Clock className="w-4 h-4" />
                   <span>
                     {lang === 'zh'
-                      ? `IP 暫時鎖定中（第 ${ipSecurity.lockCount}/3 次）`
-                      : `IP Locked (${ipSecurity.lockCount}/3)`}
+                      ? `IP 暫時鎖定中（第 ${ipSecurity.lockCount}/${activePolicy.maxLocksBeforeBlacklist} 次）`
+                      : `IP Locked (${ipSecurity.lockCount}/${activePolicy.maxLocksBeforeBlacklist})`}
                   </span>
                 </span>
                 <span className="font-mono text-sm bg-amber-500/20 px-2 py-0.5 rounded-lg">
@@ -362,8 +368,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
               </div>
               <p className="text-amber-200/90 leading-relaxed">
                 {lang === 'zh'
-                  ? '連續 3 次驗證失敗已觸發 15 分鐘保護鎖定。若累計鎖定達 3 次後再失敗，將自動列入黑名單。'
-                  : '3 failed attempts trigger a 15-minute IP lock. Failing after 3 locks moves the IP to the blacklist.'}
+                  ? `連續 ${activePolicy.maxFailsBeforeLock} 次驗證失敗已觸發 ${activePolicy.lockDurationMinutes} 分鐘保護鎖定。若累計鎖定達 ${activePolicy.maxLocksBeforeBlacklist} 次後再失敗，將自動列入黑名單。`
+                  : `${activePolicy.maxFailsBeforeLock} failed attempts trigger a ${activePolicy.lockDurationMinutes}-minute IP lock. Failing after ${activePolicy.maxLocksBeforeBlacklist} locks blacklists the IP.`}
               </p>
             </div>
           )}
@@ -492,12 +498,24 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-700 space-y-1">
                 <div className="font-bold flex items-center space-x-1.5 text-slate-900">
                   <KeyRound className="w-3.5 h-3.5 text-amber-600" />
-                  <span>{lang === 'zh' ? '管理員安全登入（IP 保護啟用中）' : 'Admin Security & IP Protection'}</span>
+                  <span>
+                    {activePolicy.enabled
+                      ? lang === 'zh'
+                        ? '管理員安全登入（IP 錯誤封鎖保護啟用中）'
+                        : 'Admin Security & IP Protection Active'
+                      : lang === 'zh'
+                      ? '管理員安全登入'
+                      : 'Admin Secure Login'}
+                  </span>
                 </div>
                 <p className="text-[11px] leading-relaxed text-slate-600">
-                  {lang === 'zh'
-                    ? '請輸入管理員 Email 與密碼登入。連續失敗 3 次將鎖定 IP 15 分鐘；被鎖定 3 次後再失敗將列入黑名單。'
-                    : 'Enter your admin email and password. 3 failures lock the IP for 15 min; failing after 3 locks blacklists the IP.'}
+                  {activePolicy.enabled
+                    ? lang === 'zh'
+                      ? `請輸入管理員 Email 與密碼登入。連續失敗 ${activePolicy.maxFailsBeforeLock} 次將鎖定 IP ${activePolicy.lockDurationMinutes} 分鐘；被鎖定 ${activePolicy.maxLocksBeforeBlacklist} 次後再失敗將列入黑名單。`
+                      : `Enter your admin email and password. ${activePolicy.maxFailsBeforeLock} failures lock the IP for ${activePolicy.lockDurationMinutes} min; failing after ${activePolicy.maxLocksBeforeBlacklist} locks blacklists the IP.`
+                    : lang === 'zh'
+                    ? '請輸入管理員 Email 與密碼登入。'
+                    : 'Enter your admin email and password to sign in.'}
                 </p>
               </div>
 
