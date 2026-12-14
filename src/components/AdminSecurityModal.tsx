@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Language } from '../types';
 import {
   getAdminAuthHeaders,
+  IpSecurityPolicy,
   IpSecurityRecordItem,
   ManagedAdminUser,
   AdminSessionUser,
@@ -62,11 +63,21 @@ export const AdminSecurityModal: React.FC<AdminSecurityModalProps> = ({
   const [currentOwnPw, setCurrentOwnPw] = useState('');
   const [newOwnPw, setNewOwnPw] = useState('');
 
-  // IP security state
+  // IP security state & configurable policy
   const [ipRecords, setIpRecords] = useState<IpSecurityRecordItem[]>([]);
   const [currentClientIp, setCurrentClientIp] = useState('');
   const [loadingIps, setLoadingIps] = useState(false);
   const [expandedIp, setExpandedIp] = useState<string | null>(null);
+  const [ipPolicy, setIpPolicy] = useState<IpSecurityPolicy>({
+    enabled: true,
+    maxFailsBeforeLock: 3,
+    lockDurationMinutes: 15,
+    maxLocksBeforeBlacklist: 3,
+  });
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [manualBlockIp, setManualBlockIp] = useState('');
+  const [manualBlockReason, setManualBlockReason] = useState('');
+  const [blockingIp, setBlockingIp] = useState(false);
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -99,6 +110,9 @@ export const AdminSecurityModal: React.FC<AdminSecurityModalProps> = ({
       if (res.ok && Array.isArray(data.records)) {
         setIpRecords(data.records);
         setCurrentClientIp(data.currentClientIp || '');
+        if (data.policy) {
+          setIpPolicy(data.policy);
+        }
       } else {
         setFeedback({ type: 'error', message: data.error || '無法讀取 IP 封鎖紀錄' });
       }
@@ -242,6 +256,57 @@ export const AdminSecurityModal: React.FC<AdminSecurityModalProps> = ({
       await loadIpSecurity();
     } catch {
       setFeedback({ type: 'error', message: '網路錯誤，無法解除 IP 封鎖' });
+    }
+  };
+
+  const handleSavePolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    setSavingPolicy(true);
+    try {
+      const res = await fetch('/api/admin/security/policy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+        body: JSON.stringify(ipPolicy),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setFeedback({ type: 'error', message: data.error || '儲存 IP 封鎖設定失敗' });
+        return;
+      }
+      if (data.policy) setIpPolicy(data.policy);
+      setFeedback({ type: 'success', message: data.message });
+    } catch {
+      setFeedback({ type: 'error', message: '網路錯誤，無法儲存 IP 封鎖設定' });
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
+  const handleManualBlockIp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualBlockIp.trim()) return;
+    setFeedback(null);
+    setBlockingIp(true);
+    try {
+      const res = await fetch('/api/admin/security/block', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+        body: JSON.stringify({ ip: manualBlockIp.trim(), reason: manualBlockReason.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setFeedback({ type: 'error', message: data.error || '封鎖 IP 失敗' });
+        return;
+      }
+      setFeedback({ type: 'success', message: data.message });
+      setManualBlockIp('');
+      setManualBlockReason('');
+      await loadIpSecurity();
+    } catch {
+      setFeedback({ type: 'error', message: '網路錯誤，無法封鎖該 IP' });
+    } finally {
+      setBlockingIp(false);
     }
   };
 
@@ -627,11 +692,11 @@ export const AdminSecurityModal: React.FC<AdminSecurityModalProps> = ({
           {/* TAB 2: IP LOCKOUTS & BLACKLIST */}
           {activeTab === 'security' && (
             <div className="space-y-4">
-              <div className="p-4 bg-slate-900 text-slate-100 rounded-2xl text-xs space-y-2">
+              <form onSubmit={handleSavePolicy} className="p-4 bg-slate-900 text-slate-100 rounded-2xl text-xs space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-amber-400 flex items-center space-x-1.5">
                     <ShieldAlert className="w-4 h-4" />
-                    <span>{lang === 'zh' ? '自動防護與黑名單規則' : 'Lockout & Blacklist Rules'}</span>
+                    <span>{lang === 'zh' ? '登入錯誤自動封鎖 IP 設定' : 'Login-Failure IP Blocking Settings'}</span>
                   </span>
                   {currentClientIp && (
                     <span className="font-mono text-[11px] bg-slate-800 px-2.5 py-1 rounded-lg text-slate-300">
@@ -640,18 +705,118 @@ export const AdminSecurityModal: React.FC<AdminSecurityModalProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] text-slate-300">
-                  <div className="bg-slate-800/80 p-2.5 rounded-xl">
-                    1. {lang === 'zh' ? '登入密碼連續失敗 3 次 → 鎖定該 IP 15 分鐘' : '3 failures → 15-min IP lock'}
+
+                <label className="flex items-center space-x-2.5 cursor-pointer select-none bg-slate-800/70 px-3 py-2 rounded-xl">
+                  <input
+                    type="checkbox"
+                    checked={ipPolicy.enabled}
+                    onChange={(e) => setIpPolicy({ ...ipPolicy, enabled: e.target.checked })}
+                    className="rounded border-slate-500 text-amber-500 focus:ring-amber-500"
+                  />
+                  <span className="font-semibold text-slate-100">
+                    {lang === 'zh'
+                      ? '啟用登入密碼錯誤自動鎖定與黑名單封鎖 IP 保護'
+                      : 'Enable automatic IP lockout & blacklisting on failed logins'}
+                  </span>
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="bg-slate-800/80 p-2.5 rounded-xl space-y-1">
+                    <label className="block text-[11px] text-slate-300">
+                      {lang === 'zh' ? '連續錯誤幾次鎖定 IP' : 'Failures before lock'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={ipPolicy.maxFailsBeforeLock}
+                      onChange={(e) => setIpPolicy({ ...ipPolicy, maxFailsBeforeLock: Number(e.target.value) || 3 })}
+                      className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs font-mono text-white"
+                    />
                   </div>
-                  <div className="bg-slate-800/80 p-2.5 rounded-xl">
-                    2. {lang === 'zh' ? '累計鎖定達 3 次後再失敗 → 自動列入永久黑名單' : 'Fail after 3 locks → Blacklisted'}
+                  <div className="bg-slate-800/80 p-2.5 rounded-xl space-y-1">
+                    <label className="block text-[11px] text-slate-300">
+                      {lang === 'zh' ? '每次鎖定時間（分鐘）' : 'Lock duration (min)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1440}
+                      value={ipPolicy.lockDurationMinutes}
+                      onChange={(e) => setIpPolicy({ ...ipPolicy, lockDurationMinutes: Number(e.target.value) || 15 })}
+                      className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs font-mono text-white"
+                    />
                   </div>
-                  <div className="bg-slate-800/80 p-2.5 rounded-xl">
-                    3. {lang === 'zh' ? '須由已驗證管理員登入此處才可解除封鎖' : 'Requires valid admin login to unblock'}
+                  <div className="bg-slate-800/80 p-2.5 rounded-xl space-y-1">
+                    <label className="block text-[11px] text-slate-300">
+                      {lang === 'zh' ? '累計鎖定幾次後列黑名單' : 'Locks before blacklist'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={ipPolicy.maxLocksBeforeBlacklist}
+                      onChange={(e) => setIpPolicy({ ...ipPolicy, maxLocksBeforeBlacklist: Number(e.target.value) || 3 })}
+                      className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs font-mono text-white"
+                    />
                   </div>
                 </div>
-              </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] text-slate-400">
+                    {ipPolicy.enabled
+                      ? lang === 'zh'
+                        ? `目前規則：失敗 ${ipPolicy.maxFailsBeforeLock} 次鎖定 ${ipPolicy.lockDurationMinutes} 分鐘；鎖定 ${ipPolicy.maxLocksBeforeBlacklist} 次後再失敗將永久黑名單。`
+                        : `Active rule: ${ipPolicy.maxFailsBeforeLock} fails → ${ipPolicy.lockDurationMinutes}m lock; fail after ${ipPolicy.maxLocksBeforeBlacklist} locks → blacklist.`
+                      : lang === 'zh'
+                      ? '目前自動 IP 鎖定已暫停（已列黑名單者仍維持封鎖）。'
+                      : 'Automatic locking paused (existing blacklisted IPs remain blocked).'}
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={savingPolicy}
+                    className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold rounded-xl text-xs transition-colors"
+                  >
+                    {savingPolicy ? (lang === 'zh' ? '儲存中...' : 'Saving...') : lang === 'zh' ? '儲存封鎖規則' : 'Save Rules'}
+                  </button>
+                </div>
+              </form>
+
+              {/* Manual Block IP */}
+              <form onSubmit={handleManualBlockIp} className="p-3.5 border border-rose-200 bg-rose-50/50 rounded-2xl grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                <div>
+                  <label className="block text-[11px] font-semibold text-rose-900 mb-1">
+                    {lang === 'zh' ? '手動封鎖指定 IP 位址' : 'Manually Block IP Address'}
+                  </label>
+                  <input
+                    type="text"
+                    value={manualBlockIp}
+                    onChange={(e) => setManualBlockIp(e.target.value)}
+                    placeholder="203.0.113.10"
+                    className="w-full px-3 py-1.5 bg-white border border-rose-200 rounded-xl text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-rose-900 mb-1">
+                    {lang === 'zh' ? '封鎖原因（選填）' : 'Reason (optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={manualBlockReason}
+                    onChange={(e) => setManualBlockReason(e.target.value)}
+                    placeholder={lang === 'zh' ? '可疑登入嘗試' : 'Suspicious login attempts'}
+                    className="w-full px-3 py-1.5 bg-white border border-rose-200 rounded-xl text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={blockingIp || !manualBlockIp.trim()}
+                  className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl flex items-center justify-center space-x-1.5"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  <span>{blockingIp ? (lang === 'zh' ? '封鎖中...' : 'Blocking...') : lang === 'zh' ? '加入黑名單' : 'Block IP'}</span>
+                </button>
+              </form>
 
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -712,11 +877,11 @@ export const AdminSecurityModal: React.FC<AdminSecurityModalProps> = ({
                           <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-1">
                             <span>
                               {lang === 'zh' ? '目前失敗次數：' : 'Failed: '}
-                              <strong className="font-mono">{rec.failedAttempts}/3</strong>
+                              <strong className="font-mono">{rec.failedAttempts}/{ipPolicy.maxFailsBeforeLock}</strong>
                             </span>
                             <span>
                               {lang === 'zh' ? '累計鎖定次數：' : 'Locks: '}
-                              <strong className="font-mono">{rec.lockCount}/3</strong>
+                              <strong className="font-mono">{rec.lockCount}/{ipPolicy.maxLocksBeforeBlacklist}</strong>
                             </span>
                             {rec.lastAttemptEmail && (
                               <span>
