@@ -3,7 +3,7 @@ import { WEEKLY_BIBLE_READING } from './churchData';
 // ============================================================================
 // CANAAN SHIN SHENG CHRISTIAN CHURCH - WEEKLY BULLETIN & READING PLAN MASTER DATA
 // Auto-generated & Synced for GitHub Repository & Cloudflare Pages Deployment
-// Updated at: 2026-12-13T18:00:00.000Z
+// Updated at: 2026-12-14T09:03:20.956Z
 // ============================================================================
 
 export interface BulletinData {
@@ -40,7 +40,6 @@ export interface BulletinData {
   memoryVerseRef?: string;
   weeklyReadingRange?: string;
   weeklyReadingSchedule?: any[];
-  pdfUrl?: string;
   [key: string]: any;
 }
 
