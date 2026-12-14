@@ -3,12 +3,12 @@ import { Sermon } from '../types';
 // ============================================================================
 // CANAAN SHIN SHENG CHRISTIAN CHURCH - SUNDAY SERMONS MASTER DATA
 // Auto-generated & Synced for GitHub Repository & Cloudflare Pages Deployment
-// Updated at: 2026-12-14T07:50:40.646Z
+// Updated at: 2026-12-14T07:50:40.638Z
 // Authoritative Constant: SERMON_CONTENT_LIST (Retaining latest Sunday sermons)
 // Total Sermons: 9
 // ============================================================================
 
-export const SERMONS_DATA_VERSION = "version-2026-12-14-mxmz3nye";
+export const SERMONS_DATA_VERSION = "version-2026-12-14-mxmz3ny6";
 
 export const SERMON_CONTENT_LIST: Sermon[] = [
   {

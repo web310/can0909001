@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { getAdminAuthHeaders } from '../lib/adminAuth';
 import { 
   X, 
   Github, 
@@ -55,6 +56,38 @@ const fetchGitHubWithFallback = async (
   return res;
 };
 
+const normalizeOwnerAndRepo = (rawOwner: string, rawRepo: string): { owner: string; repo: string } => {
+  let owner = (rawOwner || '').trim();
+  let repo = (rawRepo || '').trim();
+  if (repo) {
+    const urlMatch = repo.match(/github\.com[:/]+([^/\s]+)\/([^/\s?#]+)/i);
+    if (urlMatch) {
+      if (!owner || owner === 'web310' || owner === urlMatch[1]) {
+        owner = urlMatch[1];
+      }
+      repo = urlMatch[2].replace(/\.git$/i, '');
+    } else if (repo.includes('/')) {
+      const parts = repo.split('/').filter(Boolean);
+      if (parts.length >= 2) {
+        if (!owner || owner === 'web310' || owner === parts[0]) {
+          owner = parts[0];
+        }
+        repo = parts[parts.length - 1].replace(/\.git$/i, '');
+      }
+    } else {
+      repo = repo.replace(/\.git$/i, '');
+    }
+  }
+  if (owner && owner.includes('github.com')) {
+    const ownerMatch = owner.match(/github\.com[:/]+([^/\s]+)/i);
+    if (ownerMatch) owner = ownerMatch[1];
+  }
+  return {
+    owner: owner || 'web310',
+    repo: repo || 'can0909001'
+  };
+};
+
 interface PrayerGitHubSyncModalProps {
   lang: Language;
   isOpen: boolean;
@@ -86,12 +119,18 @@ export const PrayerGitHubSyncModal: React.FC<PrayerGitHubSyncModalProps> = ({
     return sanitizeGitHubToken(raw);
   });
   const [repoOwner, setRepoOwner] = useState(() => {
-    return localStorage.getItem('canaan_github_owner') || 
-           localStorage.getItem('canaan_github_prayers_owner') || 'web310';
+    const rawOwner = localStorage.getItem('canaan_github_owner') || 
+                     localStorage.getItem('canaan_github_prayers_owner') || 'web310';
+    const rawRepo = localStorage.getItem('canaan_github_repo') || 
+                    localStorage.getItem('canaan_github_prayers_repo') || 'can0909001';
+    return normalizeOwnerAndRepo(rawOwner, rawRepo).owner;
   });
   const [repoName, setRepoName] = useState(() => {
-    return localStorage.getItem('canaan_github_repo') || 
-           localStorage.getItem('canaan_github_prayers_repo') || 'can0909001';
+    const rawOwner = localStorage.getItem('canaan_github_owner') || 
+                     localStorage.getItem('canaan_github_prayers_owner') || 'web310';
+    const rawRepo = localStorage.getItem('canaan_github_repo') || 
+                    localStorage.getItem('canaan_github_prayers_repo') || 'can0909001';
+    return normalizeOwnerAndRepo(rawOwner, rawRepo).repo;
   });
   const [branch, setBranch] = useState(() => {
     return localStorage.getItem('canaan_github_branch') || 
@@ -158,17 +197,18 @@ export const PrayerGitHubSyncModal: React.FC<PrayerGitHubSyncModalProps> = ({
             }
           } catch {}
         }
-        const savedOwner = localStorage.getItem('canaan_github_owner');
-        const savedRepo = localStorage.getItem('canaan_github_repo');
-        if (cfg.owner && (serverUpdated || !savedOwner || savedOwner === 'canaannewlife')) {
-          setRepoOwner(cfg.owner);
-          localStorage.setItem('canaan_github_owner', cfg.owner);
-          localStorage.setItem('canaan_github_prayers_owner', cfg.owner);
+        const savedOwner = localStorage.getItem('canaan_github_owner') || '';
+        const savedRepo = localStorage.getItem('canaan_github_repo') || '';
+        const cfgNorm = normalizeOwnerAndRepo(cfg.owner || savedOwner, cfg.repo || savedRepo);
+        if (cfg.owner && (serverUpdated || !savedOwner || savedOwner === 'canaannewlife' || savedOwner.includes('github.com'))) {
+          setRepoOwner(cfgNorm.owner);
+          localStorage.setItem('canaan_github_owner', cfgNorm.owner);
+          localStorage.setItem('canaan_github_prayers_owner', cfgNorm.owner);
         }
-        if (cfg.repo && (serverUpdated || !savedRepo || savedRepo === 'canaan-shin-sheng-church' || savedRepo === 'canaan20260817002')) {
-          setRepoName(cfg.repo);
-          localStorage.setItem('canaan_github_repo', cfg.repo);
-          localStorage.setItem('canaan_github_prayers_repo', cfg.repo);
+        if (cfg.repo && (serverUpdated || !savedRepo || savedRepo === 'canaan-shin-sheng-church' || savedRepo === 'canaan20260817002' || savedRepo.includes('github.com') || savedRepo.includes('/'))) {
+          setRepoName(cfgNorm.repo);
+          localStorage.setItem('canaan_github_repo', cfgNorm.repo);
+          localStorage.setItem('canaan_github_prayers_repo', cfgNorm.repo);
         }
       })
       .catch(() => {});
@@ -267,8 +307,9 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${prayersJson};
   const handlePushToGitHub = async () => {
     const token = sanitizeGitHubToken(githubToken);
     if (token !== githubToken) setGithubToken(token);
-    const owner = repoOwner.trim();
-    const repo = repoName.trim();
+    const { owner, repo } = normalizeOwnerAndRepo(repoOwner, repoName);
+    if (owner !== repoOwner) setRepoOwner(owner);
+    if (repo !== repoName) setRepoName(repo);
     const targetBranch = branch.trim() || 'main';
     const targetPath = filePath.trim() || 'src/data/prayersData.ts';
 
@@ -314,7 +355,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${prayersJson};
           if (token) {
             fetch('/api/github/config', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
               body: JSON.stringify({ token, owner, repo, branch: targetBranch })
             })
               .then(r => (r.ok ? r.json() : null))

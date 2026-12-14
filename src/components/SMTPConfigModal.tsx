@@ -124,7 +124,9 @@ export const SMTPConfigModal: React.FC<Props> = ({
 
     setIsSaving(true);
     setSaveFeedback(null);
+    setTestResult(null);
 
+    const trimmedPass = passwordInput.trim();
     const updatePayload: Partial<SMTPConfig> = {
       host: config.host,
       port: Number(config.port) || 587,
@@ -137,8 +139,26 @@ export const SMTPConfigModal: React.FC<Props> = ({
       isActive: config.isActive,
     };
 
-    if (passwordInput.trim()) {
-      updatePayload.pass = passwordInput.trim();
+    if (trimmedPass) {
+      updatePayload.pass = trimmedPass;
+
+      // Verify credentials before saving so an invalid password (e.g. Gmail 534-5.7.9) won't break 2FA login
+      const verifyRes = await testSMTPConnection(
+        updatePayload,
+        testEmail || config.defaultRecipient || config.user
+      );
+      setTestResult(verifyRes);
+      if (!verifyRes.success) {
+        setIsSaving(false);
+        setSaveFeedback({
+          success: false,
+          message:
+            lang === 'zh'
+              ? 'SMTP 驗證失敗，尚未覆蓋儲存（請先改用 16 位數 Google 應用程式密碼）'
+              : 'SMTP verification failed; settings not saved.',
+        });
+        return;
+      }
     }
 
     const res = await saveServerSMTPConfig(updatePayload);
@@ -147,7 +167,16 @@ export const SMTPConfigModal: React.FC<Props> = ({
     if (res.success && res.config) {
       setConfig(res.config);
       setPasswordInput('');
-      setSaveFeedback({ success: true, message: lang === 'zh' ? 'SMTP 設定儲存成功！' : 'SMTP settings saved successfully!' });
+      setSaveFeedback({
+        success: true,
+        message: trimmedPass
+          ? lang === 'zh'
+            ? 'SMTP 連線驗證通過並已成功儲存！'
+            : 'SMTP verified and saved!'
+          : lang === 'zh'
+          ? 'SMTP 設定儲存成功！'
+          : 'SMTP settings saved successfully!',
+      });
       setTimeout(() => {
         setSaveFeedback(null);
       }, 3000);

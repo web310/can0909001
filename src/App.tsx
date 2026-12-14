@@ -16,11 +16,18 @@ import { Footer } from './components/Footer';
 import { PastoralAIAssistant } from './components/PastoralAIAssistant';
 import { BulletinAdminModal } from './components/BulletinAdminModal';
 import { AdminLoginModal } from './components/AdminLoginModal';
+import { AdminSecurityModal } from './components/AdminSecurityModal';
 import { GlobalGitHubSyncModal } from './components/GlobalGitHubSyncModal';
 import { EmailJSConfigModal } from './components/EmailJSConfigModal';
 import { SMTPConfigModal } from './components/SMTPConfigModal';
 import { ChristmasBackdrop } from './components/ChristmasBackdrop';
-import { Github, FileText, ShieldCheck, Mail, Server } from 'lucide-react';
+import {
+  AdminLoginPayload,
+  AdminSessionUser,
+  setInMemoryAdminToken,
+  getAdminAuthHeaders,
+} from './lib/adminAuth';
+import { Github, FileText, ShieldCheck, Server, Users } from 'lucide-react';
 
 export default function App() {
   const [lang, setLang] = useState<Language>('zh'); // Default to Traditional Chinese as naturally appropriate for Formosan/Chinese-American church!
@@ -28,21 +35,41 @@ export default function App() {
   const [isAIModalOpen, setIsAIModalOpen] = useState(false);
   const [isBulletinAdminOpen, setIsBulletinAdminOpen] = useState(false);
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
+  const [isAdminSecurityOpen, setIsAdminSecurityOpen] = useState(false);
   const [isGlobalGitHubSyncOpen, setIsGlobalGitHubSyncOpen] = useState(false);
   const [isEmailJSConfigOpen, setIsEmailJSConfigOpen] = useState(false);
   const [isSMTPConfigOpen, setIsSMTPConfigOpen] = useState(false);
-  const [adminEmail, setAdminEmail] = useState<string | null>(() => {
-    return localStorage.getItem('canaan_admin_email');
-  });
+  const [adminUser, setAdminUser] = useState<AdminSessionUser | null>(null);
 
-  const handleLoginSuccess = (email: string) => {
-    setAdminEmail(email);
-    localStorage.setItem('canaan_admin_email', email);
+  const adminEmail = adminUser?.email || null;
+
+  useEffect(() => {
+    try {
+      localStorage.removeItem('canaan_admin_email');
+    } catch {
+      // Ignore storage access errors
+    }
+    return () => {
+      setInMemoryAdminToken(null);
+    };
+  }, []);
+
+  const handleLoginSuccess = (payload: AdminLoginPayload) => {
+    setInMemoryAdminToken(payload.token);
+    setAdminUser(payload.admin);
   };
 
-  const handleLogout = () => {
-    setAdminEmail(null);
-    localStorage.removeItem('canaan_admin_email');
+  const handleLogout = async () => {
+    const headers = getAdminAuthHeaders();
+    setInMemoryAdminToken(null);
+    setAdminUser(null);
+    setIsAdminSecurityOpen(false);
+    if (headers.Authorization) {
+      fetch('/api/admin/auth/logout', {
+        method: 'POST',
+        headers,
+      }).catch(() => {});
+    }
   };
 
   return (
@@ -61,6 +88,7 @@ export default function App() {
         onOpenGlobalGitHubSync={() => setIsGlobalGitHubSyncOpen(true)}
         onOpenEmailJSConfig={() => setIsEmailJSConfigOpen(true)}
         onOpenSMTPConfig={() => setIsSMTPConfigOpen(true)}
+        onOpenAdminSecurity={() => setIsAdminSecurityOpen(true)}
       />
 
       <main className="flex-1">
@@ -165,6 +193,15 @@ export default function App() {
             <Server className="w-3.5 h-3.5 text-amber-200" />
             <span>{lang === 'zh' ? 'SMTP 寄信' : 'SMTP Mail'}</span>
           </button>
+
+          <button
+            onClick={() => setIsAdminSecurityOpen(true)}
+            className="flex items-center space-x-1 bg-emerald-700/90 hover:bg-emerald-600 text-white px-2.5 py-2 rounded-xl text-xs font-semibold border border-emerald-400/60 shadow-sm transition-colors"
+            title={lang === 'zh' ? "管理多位管理員與解除 IP 封鎖/黑名單" : "Manage Admins & Unblock IPs"}
+          >
+            <Users className="w-3.5 h-3.5 text-emerald-200" />
+            <span>{lang === 'zh' ? '管理員 / IP' : 'Admins / IP'}</span>
+          </button>
         </aside>
       )}
 
@@ -220,6 +257,14 @@ export default function App() {
         lang={lang}
         adminEmail={adminEmail}
         onOpenAdminLogin={() => setIsAdminLoginOpen(true)}
+      />
+
+      {/* Admin-only Multi-Admin & IP Security Management Modal */}
+      <AdminSecurityModal
+        lang={lang}
+        isOpen={isAdminSecurityOpen}
+        onClose={() => setIsAdminSecurityOpen(false)}
+        currentAdmin={adminUser}
       />
 
       {/* Admin-only EmailJS Config Modal (Fallback) */}

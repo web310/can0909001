@@ -42,6 +42,7 @@ interface NavbarProps {
   onOpenGlobalGitHubSync?: () => void;
   onOpenEmailJSConfig?: () => void;
   onOpenSMTPConfig?: () => void;
+  onOpenAdminSecurity?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -56,6 +57,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenGlobalGitHubSync,
   onOpenEmailJSConfig,
   onOpenSMTPConfig,
+  onOpenAdminSecurity,
 }) => {
   const [scrolled, setScrolled] = useState(false);
   const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
@@ -313,10 +315,20 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <span>{lang === 'zh' ? 'SMTP 寄信' : 'SMTP Mail'}</span>
                   </button>
                 )}
+                {onOpenAdminSecurity && (
+                  <button
+                    onClick={onOpenAdminSecurity}
+                    className="flex items-center text-emerald-300 hover:text-white bg-slate-800/90 hover:bg-slate-700/90 px-2.5 py-0.5 rounded-full border border-emerald-500/40 transition-all text-xs"
+                    title={lang === 'zh' ? "多位管理員帳號管理與 IP 黑名單解除" : "Manage Admins & IP Blacklist"}
+                  >
+                    <ShieldCheck className="w-3 h-3 mr-1 text-emerald-400" />
+                    <span>{lang === 'zh' ? '管理員 / IP' : 'Admins / IP'}</span>
+                  </button>
+                )}
                 <button
                   onClick={onLogoutAdmin}
                   className="flex items-center text-slate-400 hover:text-rose-300 text-[11px] bg-slate-800 px-2 py-0.5 rounded-full border border-slate-700 transition-colors"
-                  title={lang === 'zh' ? '登出 web@canaannewlife.org' : 'Logout Admin'}
+                  title={lang === 'zh' ? `登出 ${adminEmail}` : 'Logout Admin'}
                 >
                   <LogOut className="w-3 h-3 mr-1" />
                   <span>{adminEmail}</span>
@@ -327,7 +339,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   onClick={onOpenAdminLogin}
                   className="hidden md:flex items-center text-slate-300 hover:text-amber-300 bg-slate-800/80 hover:bg-slate-800 px-2.5 py-0.5 rounded-full border border-slate-700 transition-all text-xs cursor-pointer"
-                  title="網頁管理員登入 (web@canaannewlife.org)"
+                  title="教會管理員安全登入"
                 >
                   <Lock className="w-3 h-3 mr-1 text-amber-400" />
                   <span>{lang === 'zh' ? '管理員登入' : 'Admin Login'}</span>
@@ -851,6 +863,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <span>{lang === 'zh' ? 'SMTP 郵件伺服器設定' : 'SMTP Email Configuration'}</span>
                       </button>
                     )}
+                    {onOpenAdminSecurity && (
+                      <button
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          onOpenAdminSecurity();
+                        }}
+                        className="w-full flex items-center justify-center space-x-2 bg-slate-800 hover:bg-slate-700 text-emerald-300 py-2.5 rounded-2xl text-xs font-bold border border-emerald-500/40"
+                      >
+                        <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                        <span>{lang === 'zh' ? '多位管理員與 IP 安全中心' : 'Admins & IP Security'}</span>
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         setMobileMenuOpen(false);
@@ -872,7 +896,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       className="w-full flex items-center justify-center space-x-2 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-2xl text-xs font-medium border border-slate-700 cursor-pointer"
                     >
                       <Lock className="w-3.5 h-3.5 text-amber-400" />
-                      <span>{lang === 'zh' ? '管理員登入 (web@canaannewlife.org)' : 'Admin Login'}</span>
+                      <span>{lang === 'zh' ? '管理員登入' : 'Admin Login'}</span>
                     </button>
                   )
                 )}

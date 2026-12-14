@@ -7,6 +7,7 @@ import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 import mammoth from "mammoth";
 import * as pdfParseModule from "pdf-parse";
 import nodemailer from "nodemailer";
+import crypto from "crypto";
 
 // Helper to safely extract text from PDF buffer using pdf-parse (supporting v2 class and legacy function)
 async function parsePdfBuffer(buffer: Buffer): Promise<string> {
@@ -80,9 +81,120 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
+  // Trust reverse proxy chain (Cloud Run LB + local nginx)
+  app.set("trust proxy", true);
+
   // Support JSON payload up to 30mb for photo uploads/processing
   app.use(express.json({ limit: "30mb" }));
   app.use(express.urlencoded({ extended: true, limit: "30mb" }));
+
+  // ============================================================================
+  // ADMIN SESSION & AUTHENTICATION MIDDLEWARE (In-memory sessions + HMAC signing)
+  // ============================================================================
+  const ADMIN_SESSION_SECRET =
+    (process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.trim()) ||
+    crypto.randomBytes(32).toString("hex");
+  const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+
+  interface AdminSessionPayload {
+    jti: string;
+    email: string;
+    name: string;
+    role: "super_admin" | "admin";
+    iat: number;
+    exp: number;
+  }
+
+  interface AuthenticatedAdminRequest extends express.Request {
+    admin?: AdminSessionPayload;
+  }
+
+  const activeAdminSessions = new Map<string, AdminSessionPayload>();
+
+  function pruneExpiredAdminSessions() {
+    const now = Date.now();
+    for (const [jti, sess] of activeAdminSessions.entries()) {
+      if (sess.exp <= now) {
+        activeAdminSessions.delete(jti);
+      }
+    }
+  }
+
+  function issueAdminSessionToken(admin: {
+    email: string;
+    name: string;
+    role: "super_admin" | "admin";
+  }): { token: string; session: AdminSessionPayload } {
+    pruneExpiredAdminSessions();
+    const now = Date.now();
+    const session: AdminSessionPayload = {
+      jti: crypto.randomBytes(18).toString("hex"),
+      email: admin.email.toLowerCase(),
+      name: admin.name,
+      role: admin.role,
+      iat: now,
+      exp: now + ADMIN_SESSION_TTL_MS,
+    };
+    activeAdminSessions.set(session.jti, session);
+
+    const payloadB64 = Buffer.from(JSON.stringify(session), "utf-8").toString("base64url");
+    const sigB64 = crypto
+      .createHmac("sha256", ADMIN_SESSION_SECRET)
+      .update(payloadB64)
+      .digest("base64url");
+
+    return { token: `${payloadB64}.${sigB64}`, session };
+  }
+
+  function verifyAdminBearerToken(authHeader?: string): AdminSessionPayload | null {
+    if (!authHeader || typeof authHeader !== "string") return null;
+    const match = authHeader.match(/^Bearer\s+([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/);
+    if (!match) return null;
+
+    const [, payloadB64, sigB64] = match;
+    const expectedSig = crypto
+      .createHmac("sha256", ADMIN_SESSION_SECRET)
+      .update(payloadB64)
+      .digest("base64url");
+
+    const sigBuf = Buffer.from(sigB64, "utf-8");
+    const expectedBuf = Buffer.from(expectedSig, "utf-8");
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+      return null;
+    }
+
+    try {
+      const parsed = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf-8")) as AdminSessionPayload;
+      if (!parsed || !parsed.jti || !parsed.email || typeof parsed.exp !== "number") return null;
+      if (parsed.exp <= Date.now()) {
+        activeAdminSessions.delete(parsed.jti);
+        return null;
+      }
+      if (!activeAdminSessions.has(parsed.jti)) {
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function requireAdminAuth(
+    req: AuthenticatedAdminRequest,
+    res: express.Response,
+    next: express.NextFunction
+  ) {
+    const session = verifyAdminBearerToken(req.headers.authorization);
+    if (!session) {
+      return res.status(401).json({
+        success: false,
+        error: "未經授權或管理員登入已逾期，請重新登入管理員帳號。",
+        code: "ADMIN_UNAUTHORIZED",
+      });
+    }
+    req.admin = session;
+    next();
+  }
 
   // Health check
   app.get("/api/health", (req, res) => {
@@ -3347,10 +3459,47 @@ Return ONLY valid JSON.
       .replace(/[\s\u200B-\u200D\uFEFF]/g, "");
   };
 
+  function normalizeGitHubOwnerRepo(rawOwner?: string, rawRepo?: string): { owner: string; repo: string } {
+    let owner = (rawOwner || "").trim();
+    let repo = (rawRepo || "").trim();
+
+    if (repo) {
+      const urlMatch = repo.match(/github\.com[:/]+([^/\s]+)\/([^/\s?#]+)/i);
+      if (urlMatch) {
+        if (!owner || owner === "web310" || owner === urlMatch[1]) {
+          owner = urlMatch[1];
+        }
+        repo = urlMatch[2].replace(/\.git$/i, "");
+      } else if (repo.includes("/")) {
+        const parts = repo.split("/").filter(Boolean);
+        if (parts.length >= 2) {
+          if (!owner || owner === "web310" || owner === parts[0]) {
+            owner = parts[0];
+          }
+          repo = parts[parts.length - 1].replace(/\.git$/i, "");
+        }
+      } else {
+        repo = repo.replace(/\.git$/i, "");
+      }
+    }
+
+    if (owner && owner.includes("github.com")) {
+      const ownerMatch = owner.match(/github\.com[:/]+([^/\s]+)/i);
+      if (ownerMatch) owner = ownerMatch[1];
+    }
+
+    return {
+      owner: owner || "web310",
+      repo: repo || "can0909001"
+    };
+  }
+
   function loadGitHubConfig(): StoredGitHubConfig {
     const envToken = sanitizeTokenString(process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "");
-    const envOwner = (process.env.GITHUB_OWNER || "web310").trim();
-    const envRepo = (process.env.GITHUB_REPO || "can0909001").trim();
+    const envNormalized = normalizeGitHubOwnerRepo(
+      process.env.GITHUB_OWNER || "web310",
+      process.env.GITHUB_REPO || "can0909001"
+    );
     const envBranch = (process.env.GITHUB_BRANCH || "main").trim();
 
     try {
@@ -3358,10 +3507,14 @@ Return ONLY valid JSON.
         const raw = fs.readFileSync(GITHUB_CONFIG_FILE, "utf-8");
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
+          const normalized = normalizeGitHubOwnerRepo(
+            parsed.owner || envNormalized.owner,
+            parsed.repo || envNormalized.repo
+          );
           return {
             token: sanitizeTokenString(parsed.token) || envToken,
-            owner: (parsed.owner || envOwner).trim(),
-            repo: (parsed.repo || envRepo).trim(),
+            owner: normalized.owner,
+            repo: normalized.repo,
             branch: (parsed.branch || envBranch).trim(),
             updatedAt: parsed.updatedAt
           };
@@ -3373,8 +3526,8 @@ Return ONLY valid JSON.
 
     return {
       token: envToken,
-      owner: envOwner,
-      repo: envRepo,
+      owner: envNormalized.owner,
+      repo: envNormalized.repo,
       branch: envBranch
     };
   }
@@ -3386,10 +3539,14 @@ Return ONLY valid JSON.
       fs.mkdirSync(dataDir, { recursive: true });
     }
     const cleanIncomingToken = partial.token !== undefined ? sanitizeTokenString(partial.token) : "";
+    const normalized = normalizeGitHubOwnerRepo(
+      partial.owner !== undefined ? partial.owner : existing.owner,
+      partial.repo !== undefined ? partial.repo : existing.repo
+    );
     const merged: StoredGitHubConfig = {
       token: cleanIncomingToken || existing.token,
-      owner: (partial.owner !== undefined ? partial.owner : existing.owner).trim() || "web310",
-      repo: (partial.repo !== undefined ? partial.repo : existing.repo).trim() || "can0909001",
+      owner: normalized.owner,
+      repo: normalized.repo,
       branch: (partial.branch !== undefined ? partial.branch : existing.branch).trim() || "main",
       updatedAt: new Date().toISOString()
     };
@@ -3414,7 +3571,7 @@ Return ONLY valid JSON.
     });
   });
 
-  app.post("/api/github/config", (req: express.Request, res: express.Response) => {
+  app.post("/api/github/config", requireAdminAuth, (req: express.Request, res: express.Response) => {
     try {
       const { token, owner, repo, branch } = req.body || {};
       const saved = saveGitHubConfig({ token, owner, repo, branch });
@@ -3451,10 +3608,9 @@ Return ONLY valid JSON.
   // Backend endpoint to sync ALL church data directly to GitHub repo
   app.post("/api/github/sync-all", async (req: express.Request, res: express.Response) => {
     try {
-      const { token, owner: rawOwner, repo: rawRepo, branch, data, commitMessage } = req.body;
+      const { token, owner: rawOwner, repo: rawRepo, branch, data, commitMessage } = req.body || {};
       const cfg = loadGitHubConfig();
-      const owner = (rawOwner || cfg.owner || "web310").trim();
-      const repo = (rawRepo || cfg.repo || "can0909001").trim();
+      const { owner, repo } = normalizeGitHubOwnerRepo(rawOwner || cfg.owner, rawRepo || cfg.repo);
       const cleanToken = normalizeGitHubToken(token);
 
       if (!cleanToken) {
@@ -3747,6 +3903,21 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
 
       const cloudflareSermonsPath = path.join(process.cwd(), "functions", "api", "sermons.js");
 
+      const existingGalleryPath = path.join(process.cwd(), "src", "data", "galleryData.ts");
+      const existingBulletinPath = path.join(process.cwd(), "src", "data", "bulletinData.ts");
+      const effectiveGalleryTs =
+        photosList.length > 0
+          ? galleryTs
+          : fs.existsSync(existingGalleryPath)
+          ? fs.readFileSync(existingGalleryPath, "utf-8")
+          : galleryTs;
+      const effectiveBulletinTs =
+        bulletinData && typeof bulletinData === "object" && Object.keys(bulletinData).length > 0
+          ? bulletinTs
+          : fs.existsSync(existingBulletinPath)
+          ? fs.readFileSync(existingBulletinPath, "utf-8")
+          : bulletinTs;
+
       const files = [
         { path: "src/data/sermonsData.ts", content: sermonsTs },
         ...(sermonStorageTs ? [{ path: "src/utils/sermonStorage.ts", content: sermonStorageTs }] : []),
@@ -3757,8 +3928,8 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
         ...(fs.existsSync(updateDevotionScriptPath) ? [{ path: "scripts/update-daily-devotion.mjs", content: fs.readFileSync(updateDevotionScriptPath, "utf-8") }] : []),
         ...(fs.existsSync(updateEventsScriptPath) ? [{ path: "scripts/update-daily-events.mjs", content: fs.readFileSync(updateEventsScriptPath, "utf-8") }] : []),
         { path: "src/data/eventsData.ts", content: eventsTs },
-        { path: "src/data/galleryData.ts", content: galleryTs },
-        { path: "src/data/bulletinData.ts", content: bulletinTs },
+        { path: "src/data/galleryData.ts", content: effectiveGalleryTs },
+        { path: "src/data/bulletinData.ts", content: effectiveBulletinTs },
         ...(prayersList.length > 0 ? [{ path: "src/data/prayersData.ts", content: prayersTs }] : []),
         ...(fs.existsSync(churchDataPath) ? [{ path: "src/data/churchData.ts", content: fs.readFileSync(churchDataPath, "utf-8") }] : []),
         ...(fs.existsSync(annualReadingPath) ? [{ path: "src/data/annualBibleReading.ts", content: fs.readFileSync(annualReadingPath, "utf-8") }] : []),
@@ -3925,12 +4096,11 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
   // Test GitHub token and repository access
   app.post("/api/github/test-token", async (req: express.Request, res: express.Response) => {
     try {
-      const { token, owner, repo, branch } = req.body;
+      const { token, owner, repo, branch } = req.body || {};
       const cfg = loadGitHubConfig();
       const cleanToken = normalizeGitHubToken(token);
       if (!cleanToken) return res.status(400).json({ valid: false, error: "Token is required" });
-      const targetOwner = owner || cfg.owner || "web310";
-      const targetRepo = repo || cfg.repo || "can0909001";
+      const { owner: targetOwner, repo: targetRepo } = normalizeGitHubOwnerRepo(owner || cfg.owner, repo || cfg.repo);
       const targetBranch = branch || cfg.branch || "main";
 
       const repoRes = await githubFetchWithAuth(`https://api.github.com/repos/${targetOwner}/${targetRepo}`, cleanToken);
@@ -3969,12 +4139,11 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
   // Backend endpoint to sync prayers directly to GitHub repo
   app.post("/api/github/sync-prayers", async (req: express.Request, res: express.Response) => {
     try {
-      const { token, owner, repo, branch, path: targetPath, prayers, commitMessage } = req.body;
+      const { token, owner, repo, branch, path: targetPath, prayers, commitMessage } = req.body || {};
       const cfg = loadGitHubConfig();
       const cleanToken = normalizeGitHubToken(token);
       if (!cleanToken) return res.status(400).json({ error: "Token is required" });
-      const targetOwner = owner || cfg.owner || "web310";
-      const targetRepo = repo || cfg.repo || "can0909001";
+      const { owner: targetOwner, repo: targetRepo } = normalizeGitHubOwnerRepo(owner || cfg.owner, repo || cfg.repo);
       const activeBranch = branch || cfg.branch || "main";
       const filePath = targetPath || "src/data/prayersData.ts";
       const prayerList = Array.isArray(prayers) ? prayers : [];
@@ -4045,11 +4214,10 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayerList, nul
   // Backend endpoint to sync events & gatherings directly to GitHub repo
   app.post("/api/github/sync-events", async (req: express.Request, res: express.Response) => {
     try {
-      const { token, owner: rawOwner, repo: rawRepo, branch, path: targetPath, events, commitMessage } = req.body;
+      const { token, owner: rawOwner, repo: rawRepo, branch, path: targetPath, events, commitMessage } = req.body || {};
       const cfg = loadGitHubConfig();
       const cleanToken = normalizeGitHubToken(token);
-      const owner = (rawOwner || cfg.owner || "web310").trim();
-      const repo = (rawRepo || cfg.repo || "can0909001").trim();
+      const { owner, repo } = normalizeGitHubOwnerRepo(rawOwner || cfg.owner, rawRepo || cfg.repo);
 
       if (!cleanToken) {
         return res.status(400).json({ error: "GitHub Personal Access Token is required" });
@@ -4165,11 +4333,10 @@ export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList
   // Backend endpoint to sync sermons directly to GitHub repo
   app.post("/api/github/sync-sermons", async (req: express.Request, res: express.Response) => {
     try {
-      const { token, owner: rawOwner, repo: rawRepo, branch, path: targetPath, sermons, commitMessage } = req.body;
+      const { token, owner: rawOwner, repo: rawRepo, branch, path: targetPath, sermons, commitMessage } = req.body || {};
       const cfg = loadGitHubConfig();
       const effectiveToken = normalizeGitHubToken(token);
-      const owner = (rawOwner || cfg.owner || "web310").trim();
-      const repo = (rawRepo || cfg.repo || "can0909001").trim();
+      const { owner, repo } = normalizeGitHubOwnerRepo(rawOwner || cfg.owner, rawRepo || cfg.repo);
 
       if (!effectiveToken) {
         return res.status(400).json({ error: "GitHub Personal Access Token is required (provide in request or set GITHUB_TOKEN)" });
@@ -4392,17 +4559,23 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
       console.warn("Notice: reading smtp_config.json:", e);
     }
 
+    const envHost = (process.env.SMTP_HOST || "").trim();
+    const rawEnvPass = process.env.SMTP_PASS || "";
+    const envPass = envHost.toLowerCase().includes("gmail.com")
+      ? rawEnvPass.replace(/\s+/g, "")
+      : rawEnvPass;
+
     return {
-      host: (process.env.SMTP_HOST || "").trim(),
+      host: envHost,
       port: Number(process.env.SMTP_PORT) || 587,
       secure: process.env.SMTP_SECURE === "true",
       requireTLS: true,
       user: (process.env.SMTP_USER || "").trim(),
-      pass: process.env.SMTP_PASS || "",
+      pass: envPass,
       fromName: (process.env.SMTP_FROM_NAME || "加南新生基督教會").trim(),
       fromEmail: (process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || "web@canaannewlife.org").trim(),
       defaultRecipient: (process.env.SMTP_DEFAULT_TO || "web@canaannewlife.org").trim(),
-      isActive: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER)
+      isActive: Boolean(envHost && process.env.SMTP_USER)
     };
   }
 
@@ -4415,7 +4588,10 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
 
     const providedPass = config.pass ? String(config.pass).trim() : "";
     const isMaskedOrEmpty = !providedPass || providedPass === "••••••••" || providedPass.includes("•••");
-    const newPass = isMaskedOrEmpty ? existing.pass : providedPass;
+    const targetHost = (config.host !== undefined ? config.host : existing.host).trim().toLowerCase();
+    const normalizedProvidedPass =
+      targetHost.includes("gmail.com") ? providedPass.replace(/\s+/g, "") : providedPass;
+    const newPass = isMaskedOrEmpty ? existing.pass : normalizedProvidedPass;
 
     const merged: StoredSMTPConfig = {
       host: (config.host !== undefined ? config.host : existing.host).trim(),
@@ -4440,24 +4616,28 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
       throw new Error("SMTP 伺服器主機 (Server) 或使用者帳號 (Username) 尚未設定。");
     }
 
+    const host = config.host.trim();
     const port = Number(config.port) || 587;
     const isSecure = config.secure ?? (port === 465);
+    const pass = host.toLowerCase().includes("gmail.com")
+      ? String(config.pass || "").replace(/\s+/g, "")
+      : String(config.pass || "");
 
     return nodemailer.createTransport({
-      host: config.host,
+      host,
       port: port,
       secure: isSecure,
       requireTLS: config.requireTLS ?? (port === 587),
       auth: {
-        user: config.user,
-        pass: config.pass
+        user: config.user.trim(),
+        pass
       },
       tls: {
         rejectUnauthorized: false
       },
-      connectionTimeout: 15000,
-      greetingTimeout: 10000,
-      socketTimeout: 20000
+      connectionTimeout: 8000,
+      greetingTimeout: 6000,
+      socketTimeout: 10000
     });
   }
 
@@ -4545,10 +4725,19 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
     `;
   }
 
-  // 1. GET /api/smtp/config - Retrieve current SMTP settings (passwords masked)
+  // 1. GET /api/smtp/config - Retrieve current SMTP settings (full details only for authenticated admins)
   app.get("/api/smtp/config", (req: express.Request, res: express.Response) => {
     try {
       const conf = loadSMTPConfig();
+      const isConfigured = Boolean(conf.host && conf.user && conf.pass);
+      const adminSession = verifyAdminBearerToken(req.headers.authorization);
+      if (!adminSession) {
+        return res.json({
+          isConfigured,
+          isActive: conf.isActive,
+          hasPassword: Boolean(conf.pass && conf.pass.length > 0),
+        });
+      }
       res.json({
         host: conf.host,
         port: conf.port,
@@ -4561,7 +4750,7 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         fromEmail: conf.fromEmail,
         defaultRecipient: conf.defaultRecipient,
         isActive: conf.isActive,
-        isConfigured: Boolean(conf.host && conf.user && conf.pass),
+        isConfigured,
         updatedAt: conf.updatedAt
       });
     } catch (e: any) {
@@ -4569,8 +4758,8 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
     }
   });
 
-  // 2. POST /api/smtp/config - Save or update SMTP settings
-  app.post("/api/smtp/config", (req: express.Request, res: express.Response) => {
+  // 2. POST /api/smtp/config - Save or update SMTP settings (Admin Auth Required)
+  app.post("/api/smtp/config", requireAdminAuth, (req: express.Request, res: express.Response) => {
     try {
       const { host, port, secure, requireTLS, user, pass, fromName, fromEmail, defaultRecipient, isActive } = req.body;
       const updated = saveSMTPConfig({
@@ -4610,8 +4799,8 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
     }
   });
 
-  // 3. POST /api/smtp/test - Test connection and send verification test email
-  app.post("/api/smtp/test", async (req: express.Request, res: express.Response) => {
+  // 3. POST /api/smtp/test - Test connection and send verification test email (Admin Auth Required)
+  app.post("/api/smtp/test", requireAdminAuth, async (req: express.Request, res: express.Response) => {
     try {
       const currentStored = loadSMTPConfig();
       const testHost = (req.body.host || currentStored.host || "").trim();
@@ -4643,6 +4832,10 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         });
       }
 
+      const normalizedTestPass = testHost.toLowerCase().includes("gmail.com")
+        ? testPass.replace(/\s+/g, "")
+        : testPass;
+
       const transporter = nodemailer.createTransport({
         host: testHost,
         port: testPort,
@@ -4650,14 +4843,14 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         requireTLS: testRequireTLS,
         auth: {
           user: testUser,
-          pass: testPass
+          pass: normalizedTestPass
         },
         tls: {
           rejectUnauthorized: false
         },
-        connectionTimeout: 15000,
-        greetingTimeout: 10000,
-        socketTimeout: 20000
+        connectionTimeout: 8000,
+        greetingTimeout: 6000,
+        socketTimeout: 10000
       });
 
       // 1. Verify SMTP handshake & credentials
@@ -4701,13 +4894,19 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
         }
       });
     } catch (err: any) {
-      console.error("SMTP Test Error:", err);
-      let advice = "";
       const msg = err.message || "";
       const code = err.code || "";
+      console.info("[SMTP Test] Connection verification did not succeed:", code || "ERROR");
+      let advice = "";
 
-      if (code === "EAUTH" || msg.includes("535") || msg.includes("Username and Password not accepted")) {
-        advice = "SMTP 帳號或密碼驗證失敗。若使用 Google/Gmail，請務必開啟 Google 帳戶的「兩步驟驗證」，並進入 Google 帳戶安全性設定生成專用的「應用程式密碼 (App Password)」(16位字母)，不能使用一般個人密碼。";
+      if (
+        code === "EAUTH" ||
+        msg.includes("534-5.7.9") ||
+        msg.includes("Application-specific password required") ||
+        msg.includes("535") ||
+        msg.includes("Username and Password not accepted")
+      ) {
+        advice = "Gmail / Google 帳戶已開啟兩步驟驗證，必須前往 https://myaccount.google.com/apppasswords 產生專用的「16 位數應用程式密碼 (App Password)」，不能使用一般 Google 登入密碼。";
       } else if (code === "ESOCKET" || code === "ETIMEDOUT" || code === "ECONNREFUSED") {
         advice = `無法連線至郵件伺服器。請檢查伺服器主機名稱與連接埠是否正確 (常用埠：587 搭配 STARTTLS，或 465 搭配 SSL/TLS)。`;
       } else if (msg.includes("self signed") || msg.includes("certificate")) {
@@ -4854,6 +5053,917 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
 
   app.post("/api/smtp/send", handleEmailSend);
   app.post("/api/send-email", handleEmailSend);
+
+  // ============================================================================
+  // ADMIN AUTHENTICATION, IP LOCKOUT / BLACKLIST & MULTI-ADMIN API
+  // ============================================================================
+  const ADMIN_USERS_FILE = path.join(process.cwd(), "data", "admin_users.json");
+  const ADMIN_SECURITY_FILE = path.join(process.cwd(), "data", "admin_security.json");
+  const EMAIL_FORMAT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const MAX_FAILS_BEFORE_LOCK = 3;
+  const LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+  const MAX_LOCKS_BEFORE_BLACKLIST = 3;
+
+  interface StoredAdminUser {
+    email: string;
+    name: string;
+    role: "super_admin" | "admin";
+    passwordHash: string;
+    salt: string;
+    createdAt: string;
+    updatedAt: string;
+    lastLoginAt?: string;
+  }
+
+  interface IpSecurityHistoryEntry {
+    at: string;
+    event: string;
+    email?: string;
+    detail?: string;
+  }
+
+  interface IpSecurityRecord {
+    ip: string;
+    failedAttempts: number;
+    lockCount: number;
+    lockedUntil: number | null;
+    blacklisted: boolean;
+    blacklistedAt: string | null;
+    blacklistReason: string | null;
+    lastFailedAt: string | null;
+    lastAttemptEmail: string | null;
+    history: IpSecurityHistoryEntry[];
+  }
+
+  function isInternalProxyIp(ip: string): boolean {
+    if (!ip || ip === "unknown") return true;
+    const clean = ip.replace(/^::ffff:/i, "").trim();
+    if (clean === "127.0.0.1" || clean === "::1") return true;
+    if (clean.startsWith("169.254.")) return true; // Cloud Run / GCE link-local proxy
+    if (clean.startsWith("10.")) return true;
+    if (clean.startsWith("192.168.")) return true;
+    const m172 = clean.match(/^172\.(\d+)\./);
+    if (m172) {
+      const second = Number(m172[1]);
+      if (second >= 16 && second <= 31) return true;
+    }
+    if (/^fe80:/i.test(clean) || /^fc00:/i.test(clean) || /^fd[0-9a-f]{2}:/i.test(clean)) return true;
+    return false;
+  }
+
+  function getClientIp(req: express.Request): string {
+    const xff = req.headers["x-forwarded-for"];
+    const candidates: string[] = [];
+    if (typeof xff === "string" && xff.trim()) {
+      for (const part of xff.split(",")) {
+        const clean = part.trim().replace(/^::ffff:/i, "");
+        if (clean) candidates.push(clean);
+      }
+    } else if (Array.isArray(xff)) {
+      for (const item of xff) {
+        for (const part of String(item).split(",")) {
+          const clean = part.trim().replace(/^::ffff:/i, "");
+          if (clean) candidates.push(clean);
+        }
+      }
+    }
+
+    // Walk right-to-left to skip local nginx / Cloud Run proxy hops and get the real external client IP
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      if (!isInternalProxyIp(candidates[i])) {
+        return candidates[i];
+      }
+    }
+
+    const cfIp = typeof req.headers["cf-connecting-ip"] === "string"
+      ? req.headers["cf-connecting-ip"].trim().replace(/^::ffff:/i, "")
+      : "";
+    if (cfIp && !isInternalProxyIp(cfIp)) {
+      return cfIp;
+    }
+
+    const realIp = typeof req.headers["x-real-ip"] === "string"
+      ? req.headers["x-real-ip"].trim().replace(/^::ffff:/i, "")
+      : "";
+    if (realIp && !isInternalProxyIp(realIp)) {
+      return realIp;
+    }
+
+    const fallback = String(req.ip || req.socket?.remoteAddress || "unknown")
+      .trim()
+      .replace(/^::ffff:/i, "");
+    return fallback || "unknown";
+  }
+
+  function hashAdminPassword(password: string): { salt: string; passwordHash: string } {
+    const salt = crypto.randomBytes(16).toString("hex");
+    const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+    return { salt, passwordHash: derived };
+  }
+
+  function verifyAdminPasswordHash(password: string, salt: string, expectedHashHex: string): boolean {
+    if (!salt || !expectedHashHex) return false;
+    try {
+      const derived = crypto.scryptSync(password, salt, 64);
+      const expected = Buffer.from(expectedHashHex, "hex");
+      if (derived.length !== expected.length) return false;
+      return crypto.timingSafeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+
+  function verifySecretConstantTime(input: string, secret: string): boolean {
+    const a = crypto.createHash("sha256").update(input, "utf8").digest();
+    const b = crypto.createHash("sha256").update(secret, "utf8").digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  function ensureDataDir() {
+    const dir = path.join(process.cwd(), "data");
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  }
+
+  function loadAdminUsers(): StoredAdminUser[] {
+    try {
+      if (fs.existsSync(ADMIN_USERS_FILE)) {
+        const raw = fs.readFileSync(ADMIN_USERS_FILE, "utf-8");
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (u) => u && typeof u.email === "string" && typeof u.passwordHash === "string" && typeof u.salt === "string"
+          );
+        }
+      }
+    } catch (e) {
+      console.warn("Notice reading admin_users.json:", e);
+    }
+    return [];
+  }
+
+  function saveAdminUsers(users: StoredAdminUser[]) {
+    ensureDataDir();
+    fs.writeFileSync(ADMIN_USERS_FILE, JSON.stringify(users, null, 2), "utf-8");
+  }
+
+  function getEnvAdminConfig(): { email: string; password: string } {
+    return {
+      email: (process.env.ADMIN_INITIAL_EMAIL || "web@canaannewlife.org").trim().toLowerCase(),
+      password: (process.env.ADMIN_INITIAL_PASSWORD || "").trim(),
+    };
+  }
+
+  function needsAdminBootstrap(): boolean {
+    const { password } = getEnvAdminConfig();
+    if (password.length > 0) return false;
+    return loadAdminUsers().length === 0;
+  }
+
+  function loadIpSecurityMap(): Record<string, IpSecurityRecord> {
+    try {
+      if (fs.existsSync(ADMIN_SECURITY_FILE)) {
+        const raw = fs.readFileSync(ADMIN_SECURITY_FILE, "utf-8");
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return parsed;
+        }
+      }
+    } catch (e) {
+      console.warn("Notice reading admin_security.json:", e);
+    }
+    return {};
+  }
+
+  function saveIpSecurityMap(map: Record<string, IpSecurityRecord>) {
+    ensureDataDir();
+    fs.writeFileSync(ADMIN_SECURITY_FILE, JSON.stringify(map, null, 2), "utf-8");
+  }
+
+  function createEmptyIpRecord(ip: string): IpSecurityRecord {
+    return {
+      ip,
+      failedAttempts: 0,
+      lockCount: 0,
+      lockedUntil: null,
+      blacklisted: false,
+      blacklistedAt: null,
+      blacklistReason: null,
+      lastFailedAt: null,
+      lastAttemptEmail: null,
+      history: [],
+    };
+  }
+
+  function appendIpHistory(rec: IpSecurityRecord, entry: IpSecurityHistoryEntry) {
+    rec.history = [entry, ...(rec.history || [])].slice(0, 15);
+  }
+
+  function evaluateIpSecurity(ip: string): {
+    allowed: boolean;
+    blacklisted: boolean;
+    locked: boolean;
+    lockedUntil: number | null;
+    remainingSeconds: number;
+    lockCount: number;
+    failedAttempts: number;
+    blacklistReason: string | null;
+  } {
+    const map = loadIpSecurityMap();
+    const rec = map[ip];
+    if (!rec) {
+      return {
+        allowed: true,
+        blacklisted: false,
+        locked: false,
+        lockedUntil: null,
+        remainingSeconds: 0,
+        lockCount: 0,
+        failedAttempts: 0,
+        blacklistReason: null,
+      };
+    }
+
+    if (rec.blacklisted) {
+      return {
+        allowed: false,
+        blacklisted: true,
+        locked: false,
+        lockedUntil: null,
+        remainingSeconds: 0,
+        lockCount: rec.lockCount,
+        failedAttempts: rec.failedAttempts,
+        blacklistReason: rec.blacklistReason,
+      };
+    }
+
+    const now = Date.now();
+    if (rec.lockedUntil && rec.lockedUntil > now) {
+      return {
+        allowed: false,
+        blacklisted: false,
+        locked: true,
+        lockedUntil: rec.lockedUntil,
+        remainingSeconds: Math.max(1, Math.ceil((rec.lockedUntil - now) / 1000)),
+        lockCount: rec.lockCount,
+        failedAttempts: rec.failedAttempts,
+        blacklistReason: null,
+      };
+    }
+
+    if (rec.lockedUntil && rec.lockedUntil <= now) {
+      rec.lockedUntil = null;
+      map[ip] = rec;
+      saveIpSecurityMap(map);
+    }
+
+    return {
+      allowed: true,
+      blacklisted: false,
+      locked: false,
+      lockedUntil: null,
+      remainingSeconds: 0,
+      lockCount: rec.lockCount,
+      failedAttempts: rec.failedAttempts,
+      blacklistReason: null,
+    };
+  }
+
+  function recordIpFailure(ip: string, email: string, reason: string) {
+    const map = loadIpSecurityMap();
+    const rec = map[ip] ? { ...map[ip] } : createEmptyIpRecord(ip);
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    if (rec.lockedUntil && rec.lockedUntil <= now) {
+      rec.lockedUntil = null;
+    }
+
+    rec.lastFailedAt = nowIso;
+    if (email) {
+      rec.lastAttemptEmail = email;
+    }
+
+    if (rec.blacklisted) {
+      appendIpHistory(rec, { at: nowIso, event: "BLOCKED_ATTEMPT", email, detail: reason });
+      map[ip] = rec;
+      saveIpSecurityMap(map);
+      return rec;
+    }
+
+    // If IP was already locked 3 times and fails again -> blacklist permanently until admin unblocks
+    if (rec.lockCount >= MAX_LOCKS_BEFORE_BLACKLIST) {
+      rec.blacklisted = true;
+      rec.blacklistedAt = nowIso;
+      rec.blacklistReason = `已被鎖定 ${MAX_LOCKS_BEFORE_BLACKLIST} 次後再次失敗 (${reason})`;
+      rec.lockedUntil = null;
+      rec.failedAttempts += 1;
+      appendIpHistory(rec, { at: nowIso, event: "BLACKLISTED", email, detail: rec.blacklistReason });
+      map[ip] = rec;
+      saveIpSecurityMap(map);
+      return rec;
+    }
+
+    rec.failedAttempts += 1;
+    if (rec.failedAttempts >= MAX_FAILS_BEFORE_LOCK) {
+      rec.lockCount += 1;
+      rec.failedAttempts = 0;
+      rec.lockedUntil = now + LOCK_DURATION_MS;
+      appendIpHistory(rec, {
+        at: nowIso,
+        event: `IP_LOCKED_${rec.lockCount}_OF_${MAX_LOCKS_BEFORE_BLACKLIST}`,
+        email,
+        detail: `連續失敗 ${MAX_FAILS_BEFORE_LOCK} 次，鎖定 15 分鐘 (${reason})`,
+      });
+    } else {
+      appendIpHistory(rec, {
+        at: nowIso,
+        event: `AUTH_FAIL_${rec.failedAttempts}_OF_${MAX_FAILS_BEFORE_LOCK}`,
+        email,
+        detail: reason,
+      });
+    }
+
+    map[ip] = rec;
+    saveIpSecurityMap(map);
+    return rec;
+  }
+
+  function resetIpSecurityOnSuccess(ip: string, email: string) {
+    const map = loadIpSecurityMap();
+    const rec = map[ip];
+    if (!rec) return;
+    rec.failedAttempts = 0;
+    rec.lockCount = 0;
+    rec.lockedUntil = null;
+    appendIpHistory(rec, {
+      at: new Date().toISOString(),
+      event: "LOGIN_SUCCESS",
+      email,
+      detail: "管理員驗證登入成功，已重設計數",
+    });
+    map[ip] = rec;
+    saveIpSecurityMap(map);
+  }
+
+  function findAndVerifyAdminCredentials(
+    emailRaw: string,
+    passwordRaw: string
+  ): { valid: boolean; admin?: { email: string; name: string; role: "super_admin" | "admin" } } {
+    const email = emailRaw.trim().toLowerCase();
+    const envAdmin = getEnvAdminConfig();
+    const users = loadAdminUsers();
+    const stored = users.find((u) => u.email.toLowerCase() === email);
+
+    // Configured process.env password always takes precedence for the initial admin email
+    if (envAdmin.password.length > 0 && email === envAdmin.email) {
+      const ok = verifySecretConstantTime(passwordRaw, envAdmin.password);
+      if (!ok) return { valid: false };
+      return {
+        valid: true,
+        admin: {
+          email: envAdmin.email,
+          name: stored?.name || "教會主管理員",
+          role: "super_admin",
+        },
+      };
+    }
+
+    if (!stored) return { valid: false };
+    const ok = verifyAdminPasswordHash(passwordRaw, stored.salt, stored.passwordHash);
+    if (!ok) return { valid: false };
+
+    return {
+      valid: true,
+      admin: {
+        email: stored.email.toLowerCase(),
+        name: stored.name,
+        role: stored.role,
+      },
+    };
+  }
+
+  // 1. GET /api/admin/auth/status - Public auth status & IP lock check
+  app.get("/api/admin/auth/status", (req: express.Request, res: express.Response) => {
+    const ip = getClientIp(req);
+    const ipSec = evaluateIpSecurity(ip);
+
+    return res.json({
+      needsBootstrap: needsAdminBootstrap(),
+      clientIp: ip,
+      ipSecurity: ipSec,
+    });
+  });
+
+  // 2. POST /api/admin/auth/bootstrap - One-time initial super admin setup when no admins exist & env passcode unset
+  app.post("/api/admin/auth/bootstrap", (req: express.Request, res: express.Response) => {
+    const ip = getClientIp(req);
+    const ipSec = evaluateIpSecurity(ip);
+    if (!ipSec.allowed) {
+      return res.status(ipSec.blacklisted ? 403 : 423).json({
+        success: false,
+        code: ipSec.blacklisted ? "IP_BLACKLISTED" : "IP_LOCKED",
+        error: ipSec.blacklisted
+          ? "此 IP 位址已被列入黑名單，請由其他未受封鎖的管理員登入後解除封鎖。"
+          : `此 IP 位址已暫時鎖定，請於 ${Math.ceil(ipSec.remainingSeconds / 60)} 分鐘後再試。`,
+        ipSecurity: ipSec,
+      });
+    }
+
+    if (!needsAdminBootstrap()) {
+      return res.status(409).json({
+        success: false,
+        code: "BOOTSTRAP_ALREADY_COMPLETED",
+        error: "系統已完成管理員初始化，請直接透過帳號密碼登入。",
+      });
+    }
+
+    const emailRaw = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const nameRaw = typeof req.body?.name === "string" ? req.body.name.trim() : "教會網站管理員";
+    const passwordRaw = typeof req.body?.password === "string" ? req.body.password : "";
+
+    if (!EMAIL_FORMAT_RE.test(emailRaw)) {
+      return res.status(400).json({ success: false, error: "請輸入有效的管理員 Email 地址。" });
+    }
+    if (passwordRaw.length < 8) {
+      return res.status(400).json({ success: false, error: "管理員密碼長度至少需 8 個字元。" });
+    }
+
+    const { salt, passwordHash } = hashAdminPassword(passwordRaw);
+    const nowIso = new Date().toISOString();
+    const initialAdmin: StoredAdminUser = {
+      email: emailRaw,
+      name: nameRaw || "教會網站管理員",
+      role: "super_admin",
+      passwordHash,
+      salt,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      lastLoginAt: nowIso,
+    };
+
+    saveAdminUsers([initialAdmin]);
+    resetIpSecurityOnSuccess(ip, emailRaw);
+
+    const { token, session } = issueAdminSessionToken({
+      email: initialAdmin.email,
+      name: initialAdmin.name,
+      role: initialAdmin.role,
+    });
+
+    return res.json({
+      success: true,
+      message: "初始管理員帳號已建立並完成登入！",
+      token,
+      expiresAt: session.exp,
+      admin: {
+        email: initialAdmin.email,
+        name: initialAdmin.name,
+        role: initialAdmin.role,
+      },
+    });
+  });
+
+  // 3. POST /api/admin/auth/login - Direct Email + Password authentication with IP lockout/blacklist protection
+  app.post("/api/admin/auth/login", (req: express.Request, res: express.Response) => {
+    const ip = getClientIp(req);
+    const ipSec = evaluateIpSecurity(ip);
+
+    if (!ipSec.allowed) {
+      return res.status(ipSec.blacklisted ? 403 : 423).json({
+        success: false,
+        code: ipSec.blacklisted ? "IP_BLACKLISTED" : "IP_LOCKED",
+        error: ipSec.blacklisted
+          ? "此 IP 位址已被列入黑名單，無法嘗試登入。請由其他管理員登入「管理員與安全中心」解除封鎖。"
+          : `嘗試失敗次數過多，此 IP 位址已鎖定 15 分鐘（剩餘約 ${Math.ceil(ipSec.remainingSeconds / 60)} 分鐘）。`,
+        ipSecurity: ipSec,
+      });
+    }
+
+    const emailRaw = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const passwordRaw = typeof req.body?.password === "string" ? req.body.password : "";
+
+    if (!EMAIL_FORMAT_RE.test(emailRaw) || !passwordRaw) {
+      return res.status(400).json({
+        success: false,
+        error: "請輸入管理員 Email 與密碼。",
+      });
+    }
+
+    const verified = findAndVerifyAdminCredentials(emailRaw, passwordRaw);
+    if (!verified.valid || !verified.admin) {
+      const updatedRec = recordIpFailure(ip, emailRaw, "管理員帳號或密碼錯誤");
+      const postSec = evaluateIpSecurity(ip);
+
+      if (updatedRec.blacklisted) {
+        return res.status(403).json({
+          success: false,
+          code: "IP_BLACKLISTED",
+          error: "此 IP 已被鎖定 3 次且再次登入失敗，現已自動列入黑名單！需要有效管理員登入後方可解除封鎖。",
+          ipSecurity: postSec,
+        });
+      }
+
+      if (updatedRec.lockedUntil && updatedRec.lockedUntil > Date.now()) {
+        return res.status(423).json({
+          success: false,
+          code: "IP_LOCKED",
+          error: `連續失敗 3 次，此 IP 位址已鎖定 15 分鐘（累計鎖定第 ${updatedRec.lockCount} / ${MAX_LOCKS_BEFORE_BLACKLIST} 次；若鎖定 3 次後再失敗將列入黑名單）。`,
+          ipSecurity: postSec,
+        });
+      }
+
+      const remaining = Math.max(0, MAX_FAILS_BEFORE_LOCK - updatedRec.failedAttempts);
+      const lockWarning =
+        updatedRec.lockCount >= MAX_LOCKS_BEFORE_BLACKLIST
+          ? "此 IP 已曾被鎖定 3 次，若再次失敗將立即列入黑名單！"
+          : `再失敗 ${remaining} 次將鎖定此 IP 位址 15 分鐘（目前累計鎖定 ${updatedRec.lockCount}/${MAX_LOCKS_BEFORE_BLACKLIST} 次）。`;
+
+      const envAdmin = getEnvAdminConfig();
+      const envHint =
+        envAdmin.password.length > 0 && emailRaw === envAdmin.email
+          ? "（提醒：目前系統已設定環境密鑰 ADMIN_INITIAL_PASSWORD，請至 Settings → Secrets 確認或更新該密鑰，或移除該密鑰以使用已儲存的管理員密碼。）"
+          : "";
+
+      return res.status(401).json({
+        success: false,
+        code: "INVALID_CREDENTIALS",
+        error: `管理員帳號或密碼錯誤。${lockWarning}${envHint}`,
+        ipSecurity: postSec,
+      });
+    }
+
+    resetIpSecurityOnSuccess(ip, verified.admin.email);
+
+    const users = loadAdminUsers();
+    const idx = users.findIndex((u) => u.email.toLowerCase() === verified.admin!.email);
+    if (idx >= 0) {
+      users[idx].lastLoginAt = new Date().toISOString();
+      saveAdminUsers(users);
+    }
+
+    const { token, session } = issueAdminSessionToken({
+      email: verified.admin.email,
+      name: verified.admin.name,
+      role: verified.admin.role,
+    });
+
+    return res.json({
+      success: true,
+      message: "管理員驗證通過，登入成功！",
+      token,
+      expiresAt: session.exp,
+      admin: {
+        email: session.email,
+        name: session.name,
+        role: session.role,
+      },
+    });
+  });
+
+  // 5. GET /api/admin/auth/session - Verify active Bearer token
+  app.get("/api/admin/auth/session", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    return res.json({
+      success: true,
+      admin: {
+        email: req.admin!.email,
+        name: req.admin!.name,
+        role: req.admin!.role,
+      },
+      expiresAt: req.admin!.exp,
+    });
+  });
+
+  // 6. POST /api/admin/auth/logout - Revoke active Bearer token
+  app.post("/api/admin/auth/logout", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    if (req.admin?.jti) {
+      activeAdminSessions.delete(req.admin.jti);
+    }
+    return res.json({ success: true, message: "已安全登出管理員帳號。" });
+  });
+
+  // 7. POST /api/admin/auth/change-password - Authenticated admin updates own password
+  app.post("/api/admin/auth/change-password", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+    const email = req.admin!.email.toLowerCase();
+
+    if (!currentPassword || newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        error: "請輸入目前密碼，且新密碼長度至少需 8 個字元。",
+      });
+    }
+
+    const envAdmin = getEnvAdminConfig();
+    if (envAdmin.password.length > 0 && email === envAdmin.email) {
+      return res.status(400).json({
+        success: false,
+        error: "此帳號密碼目前由環境變數 ADMIN_INITIAL_PASSWORD 管理，請於環境密鑰設定中更新。",
+      });
+    }
+
+    const users = loadAdminUsers();
+    const idx = users.findIndex((u) => u.email.toLowerCase() === email);
+    if (idx < 0 || !verifyAdminPasswordHash(currentPassword, users[idx].salt, users[idx].passwordHash)) {
+      return res.status(401).json({
+        success: false,
+        error: "目前密碼驗證錯誤。",
+      });
+    }
+
+    const { salt, passwordHash } = hashAdminPassword(newPassword);
+    users[idx].salt = salt;
+    users[idx].passwordHash = passwordHash;
+    users[idx].updatedAt = new Date().toISOString();
+    saveAdminUsers(users);
+
+    return res.json({ success: true, message: "管理員密碼已成功更新！" });
+  });
+
+  // 8. Multi-Admin CRUD routes (Authenticated Admins Only)
+  app.get("/api/admin/users", requireAdminAuth, (_req: express.Request, res: express.Response) => {
+    const envAdmin = getEnvAdminConfig();
+    const users = loadAdminUsers().map((u) => ({
+      email: u.email,
+      name: u.name,
+      role: u.role,
+      createdAt: u.createdAt,
+      updatedAt: u.updatedAt,
+      lastLoginAt: u.lastLoginAt || null,
+      isEnvManaged: envAdmin.password.length > 0 && u.email.toLowerCase() === envAdmin.email,
+    }));
+
+    if (
+      envAdmin.password.length > 0 &&
+      !users.some((u) => u.email.toLowerCase() === envAdmin.email)
+    ) {
+      users.unshift({
+        email: envAdmin.email,
+        name: "教會主管理員 (ENV)",
+        role: "super_admin",
+        createdAt: "",
+        updatedAt: "",
+        lastLoginAt: null,
+        isEnvManaged: true,
+      });
+    }
+
+    return res.json({ success: true, users });
+  });
+
+  app.post("/api/admin/users", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    const role: "super_admin" | "admin" = req.body?.role === "super_admin" ? "super_admin" : "admin";
+
+    if (!EMAIL_FORMAT_RE.test(email)) {
+      return res.status(400).json({ success: false, error: "請輸入有效的管理員 Email。" });
+    }
+    if (!name) {
+      return res.status(400).json({ success: false, error: "請填寫管理員姓名 / 稱謂。" });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ success: false, error: "密碼長度至少需 8 個字元。" });
+    }
+
+    const envAdmin = getEnvAdminConfig();
+    const users = loadAdminUsers();
+    if (
+      users.some((u) => u.email.toLowerCase() === email) ||
+      (envAdmin.password.length > 0 && email === envAdmin.email)
+    ) {
+      return res.status(409).json({ success: false, error: "此 Email 已是管理員帳號。" });
+    }
+
+    const { salt, passwordHash } = hashAdminPassword(password);
+    const nowIso = new Date().toISOString();
+    const created: StoredAdminUser = {
+      email,
+      name,
+      role,
+      passwordHash,
+      salt,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    users.push(created);
+    saveAdminUsers(users);
+
+    return res.status(201).json({
+      success: true,
+      message: `已新增管理員：${name} (${email})`,
+      user: {
+        email: created.email,
+        name: created.name,
+        role: created.role,
+        createdAt: created.createdAt,
+        updatedAt: created.updatedAt,
+        lastLoginAt: null,
+        isEnvManaged: false,
+      },
+    });
+  });
+
+  app.patch("/api/admin/users/:email", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    const targetEmail = decodeURIComponent(String(req.params.email || "")).trim().toLowerCase();
+    const envAdmin = getEnvAdminConfig();
+    if (envAdmin.password.length > 0 && targetEmail === envAdmin.email) {
+      return res.status(400).json({
+        success: false,
+        error: "環境變數控管的主管理員請由環境設定調整。",
+      });
+    }
+
+    const users = loadAdminUsers();
+    const idx = users.findIndex((u) => u.email.toLowerCase() === targetEmail);
+    if (idx < 0) {
+      return res.status(404).json({ success: false, error: "找不到此管理員帳號。" });
+    }
+
+    if (typeof req.body?.name === "string" && req.body.name.trim()) {
+      users[idx].name = req.body.name.trim();
+    }
+
+    if (req.body?.role === "super_admin" || req.body?.role === "admin") {
+      const nextRole = req.body.role as "super_admin" | "admin";
+      if (users[idx].role === "super_admin" && nextRole === "admin") {
+        const superCount =
+          users.filter((u) => u.role === "super_admin").length +
+          (envAdmin.password.length > 0 && !users.some((u) => u.email === envAdmin.email) ? 1 : 0);
+        if (superCount <= 1) {
+          return res.status(400).json({
+            success: false,
+            error: "系統至少須保留一位最高管理員 (super_admin)。",
+          });
+        }
+      }
+      users[idx].role = nextRole;
+    }
+
+    if (typeof req.body?.password === "string" && req.body.password.length > 0) {
+      if (req.body.password.length < 8) {
+        return res.status(400).json({ success: false, error: "新密碼長度至少需 8 個字元。" });
+      }
+      const { salt, passwordHash } = hashAdminPassword(req.body.password);
+      users[idx].salt = salt;
+      users[idx].passwordHash = passwordHash;
+    }
+
+    users[idx].updatedAt = new Date().toISOString();
+    saveAdminUsers(users);
+
+    return res.json({
+      success: true,
+      message: `已更新管理員 ${users[idx].email} 的資料。`,
+      user: {
+        email: users[idx].email,
+        name: users[idx].name,
+        role: users[idx].role,
+        createdAt: users[idx].createdAt,
+        updatedAt: users[idx].updatedAt,
+        lastLoginAt: users[idx].lastLoginAt || null,
+        isEnvManaged: false,
+      },
+    });
+  });
+
+  app.delete("/api/admin/users/:email", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    const targetEmail = decodeURIComponent(String(req.params.email || "")).trim().toLowerCase();
+    if (targetEmail === req.admin!.email.toLowerCase()) {
+      return res.status(400).json({
+        success: false,
+        error: "不能刪除目前正在登入中的自己的管理員帳號。",
+      });
+    }
+
+    const envAdmin = getEnvAdminConfig();
+    if (envAdmin.password.length > 0 && targetEmail === envAdmin.email) {
+      return res.status(400).json({
+        success: false,
+        error: "不能刪除環境變數配置的主管理員帳號。",
+      });
+    }
+
+    const users = loadAdminUsers();
+    const idx = users.findIndex((u) => u.email.toLowerCase() === targetEmail);
+    if (idx < 0) {
+      return res.status(404).json({ success: false, error: "找不到該管理員帳號。" });
+    }
+
+    const totalAdmins =
+      users.length + (envAdmin.password.length > 0 && !users.some((u) => u.email === envAdmin.email) ? 1 : 0);
+    if (totalAdmins <= 1) {
+      return res.status(400).json({
+        success: false,
+        error: "系統至少須保留一位管理員帳號。",
+      });
+    }
+
+    const [removed] = users.splice(idx, 1);
+    saveAdminUsers(users);
+
+    // Revoke any active sessions belonging to the removed admin
+    for (const [jti, sess] of activeAdminSessions.entries()) {
+      if (sess.email.toLowerCase() === targetEmail) {
+        activeAdminSessions.delete(jti);
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: `已移除管理員帳號：${removed.email}`,
+    });
+  });
+
+  // 9. IP Lockout & Blacklist Security Management Routes (Authenticated Admins Only)
+  app.get("/api/admin/security/ips", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    const map = loadIpSecurityMap();
+    const now = Date.now();
+    let changed = false;
+
+    const records = Object.values(map).map((rec) => {
+      if (rec.lockedUntil && rec.lockedUntil <= now) {
+        rec.lockedUntil = null;
+        changed = true;
+      }
+      const isLocked = Boolean(rec.lockedUntil && rec.lockedUntil > now);
+      return {
+        ...rec,
+        isLocked,
+        remainingSeconds: isLocked && rec.lockedUntil ? Math.ceil((rec.lockedUntil - now) / 1000) : 0,
+      };
+    });
+
+    if (changed) {
+      saveIpSecurityMap(map);
+    }
+
+    records.sort((a, b) => {
+      if (a.blacklisted !== b.blacklisted) return a.blacklisted ? -1 : 1;
+      if (a.isLocked !== b.isLocked) return a.isLocked ? -1 : 1;
+      return String(b.lastFailedAt || "").localeCompare(String(a.lastFailedAt || ""));
+    });
+
+    return res.json({
+      success: true,
+      currentClientIp: getClientIp(req),
+      records,
+    });
+  });
+
+  app.post("/api/admin/security/unblock", requireAdminAuth, (req: AuthenticatedAdminRequest, res: express.Response) => {
+    const targetIp = typeof req.body?.ip === "string" ? req.body.ip.trim().replace(/^::ffff:/i, "") : "";
+    if (!targetIp) {
+      return res.status(400).json({ success: false, error: "請指定要解除封鎖的 IP 位址。" });
+    }
+
+    const map = loadIpSecurityMap();
+    const rec = map[targetIp];
+    if (!rec) {
+      return res.status(404).json({ success: false, error: `找不到 IP ${targetIp} 的封鎖或異常紀錄。` });
+    }
+
+    rec.blacklisted = false;
+    rec.blacklistedAt = null;
+    rec.blacklistReason = null;
+    rec.lockedUntil = null;
+    rec.failedAttempts = 0;
+    rec.lockCount = 0;
+    appendIpHistory(rec, {
+      at: new Date().toISOString(),
+      event: "UNBLOCKED_BY_ADMIN",
+      email: req.admin!.email,
+      detail: `由管理員 ${req.admin!.email} 解除封鎖與黑名單`,
+    });
+    map[targetIp] = rec;
+    saveIpSecurityMap(map);
+
+    return res.json({
+      success: true,
+      message: `已解除 IP ${targetIp} 的鎖定與黑名單封鎖！`,
+      record: rec,
+    });
+  });
+
+  // Ensure all unhandled /api/* routes and Express errors return JSON instead of HTML
+  app.use("/api", (_req: express.Request, res: express.Response) => {
+    return res.status(404).json({ success: false, error: "找不到此 API 端點。" });
+  });
+
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.path.startsWith("/api")) {
+      const status = typeof err?.status === "number" ? err.status : 500;
+      return res.status(status).json({
+        success: false,
+        error: err?.message || "伺服器處理請求時發生異常，請稍後再試。",
+      });
+    }
+    return next(err);
+  });
 
   // Vite or static serving
   if (process.env.NODE_ENV !== "production") {

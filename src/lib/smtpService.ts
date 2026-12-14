@@ -1,4 +1,5 @@
 import { CHURCH_INFO } from '../data/churchData';
+import { getAdminAuthHeaders } from './adminAuth';
 
 export interface SMTPConfig {
   host: string;
@@ -78,7 +79,9 @@ export function getStoredSMTPConfigSync(): SMTPConfig {
  */
 export async function fetchServerSMTPConfig(): Promise<SMTPConfig> {
   try {
-    const res = await fetch('/api/smtp/config');
+    const res = await fetch('/api/smtp/config', {
+      headers: { ...getAdminAuthHeaders() },
+    });
     if (res.ok) {
       const data = await res.json();
       const merged: SMTPConfig = {
@@ -146,7 +149,7 @@ export async function saveServerSMTPConfig(config: Partial<SMTPConfig>): Promise
 
     const res = await fetch('/api/smtp/config', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
       body: JSON.stringify(payload),
     });
 
@@ -191,7 +194,7 @@ export async function testSMTPConnection(
   try {
     const res = await fetch('/api/smtp/test', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
       body: JSON.stringify({
         host: config.host?.trim(),
         port: Number(config.port) || 587,
