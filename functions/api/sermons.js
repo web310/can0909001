@@ -1,6 +1,41 @@
 // Cloudflare Pages Function: /api/sermons
 const DEFAULT_SERMONS = [
   {
+    "id": "sermon-20261213",
+    "title": "The Message in the Genealogy",
+    "titleZh": "家譜中的信息",
+    "speaker": "Brother Fengzhi Cai",
+    "speakerZh": "蔡豐智 弟兄",
+    "date": "2026-12-13",
+    "scripture": "Matthew 1; Luke 3; John 1:14",
+    "scriptureZh": "馬太福音第 1 章；路加福音第 3 章；約翰福音第 1 章第 14 節",
+    "series": "Sunday Message",
+    "seriesZh": "主日證道",
+    "summary": "Sunday sermon delivered at Canaan Shin Sheng Christian Church by Brother Fengzhi Cai on \"The Message in the Genealogy\", reflecting on Matthew 1, Luke 3, and John 1:14. Through the biblical genealogies, we behold God's faithfulness and grace across history, prompting us to treasure the blessings received from God and pass His grace on to bless others.",
+    "summaryZh": "加南新生基督教會主日崇拜，蔡豐智 弟兄證道傳講《家譜中的信息》，分享經文「馬太福音第 1 章；路加福音第 3 章；約翰福音第 1 章第 14 節」。透過聖經中的家譜，帶領我們看見神在歷史中的信實與恩典，並提醒我們珍惜從神領受的祝福，將恩典傳承下去，成為別人的祝福。",
+    "points": [
+      "1. The Genealogy and the Christmas Story",
+      "2. Similarities and Differences Between the Two Genealogies",
+      "3. The Beginning of the Genealogy: Life's Helplessness and Transcendence (Genesis 5)",
+      "4. Channels of Grace and Blessing",
+      "5. Redemption: The Fruit of Time and Trials",
+      "6. Receiving Grace and Becoming a Blessing"
+    ],
+    "pointsZh": [
+      "一、家譜與聖誕故事",
+      "二、兩份家譜的異同",
+      "三、家譜的開端：人生的無奈與超越（創五章）",
+      "四、恩典與祝福的管道",
+      "五、救贖：歷經時間與波折的結果",
+      "六、承接恩典、成為祝福"
+    ],
+    "pdfUrl": "/assets/aistudio/1213-26_____7b8a15a3.pdf",
+    "videoUrl": "",
+    "videoPasscode": "25226",
+    "showVideo": false,
+    "showAudio": false
+  },
+  {
     "id": "sermon-20261206",
     "title": "A Savior Has Been Born to You",
     "titleZh": "為你們生了救主",
@@ -237,41 +272,13 @@ const DEFAULT_SERMONS = [
     "videoPasscode": "25226",
     "showVideo": false,
     "showAudio": false
-  },
-  {
-    "id": "sermon-20261011",
-    "title": "The Lord Is the Vine, I Am the Branch",
-    "titleZh": "主是葡萄樹，我是枝子",
-    "speaker": "Brother Zhengyi Qiu",
-    "speakerZh": "邱正一 弟兄",
-    "date": "2026-10-11",
-    "scripture": "John 15:4-5",
-    "scriptureZh": "約翰福音十五章 4-5 節",
-    "series": "Sunday Message",
-    "seriesZh": "主日證道",
-    "summary": "Sunday sermon delivered at Canaan Shin Sheng Christian Church by Brother Zhengyi Qiu on \"The Lord Is the Vine, I Am the Branch\", reflecting on John 15:4-5.",
-    "summaryZh": "加南新生基督教會主日崇拜，邱正一 弟兄證道傳講《主是葡萄樹，我是枝子》，經文取自「約翰福音十五章 4-5 節」，勉勵弟兄姊妹常在主裡面，連於真葡萄樹，結出豐盛常存的屬靈果子。",
-    "points": [
-      "1. Abiding in Christ: The vital life connection (John 15:4)",
-      "2. Apart from Him we can do nothing (John 15:5a)",
-      "3. Bearing much fruit to glorify God the Father (John 15:5b)"
-    ],
-    "pointsZh": [
-      "一、常在主裡面的生命連結（約翰福音 15:4）",
-      "二、離了基督我們不能做什麼（約翰福音 15:5a）",
-      "三、多結果子榮耀父神（約翰福音 15:5b）"
-    ],
-    "videoUrl": "",
-    "videoPasscode": "25226",
-    "showVideo": false,
-    "showAudio": false
   }
 ];
 
 export async function onRequestGet(context) {
   try {
     const url = new URL(context.request.url);
-    const assetUrl = new URL("/canaan_master_data.json", url);
+    const assetUrl = new URL('/canaan_master_data.json', url);
     const masterRes = context.env && context.env.ASSETS
       ? await context.env.ASSETS.fetch(assetUrl)
       : await fetch(assetUrl);
@@ -283,7 +290,7 @@ export async function onRequestGet(context) {
             success: true,
             sermons: masterData.data.sermons,
             count: masterData.data.sermons.length,
-            source: "canaan_master_data.json"
+            source: 'canaan_master_data.json'
           }),
           {
             status: 200,
@@ -305,7 +312,7 @@ export async function onRequestGet(context) {
       success: true,
       sermons: DEFAULT_SERMONS,
       count: DEFAULT_SERMONS.length,
-      source: "edge_function_fallback"
+      source: 'edge_function_fallback'
     }),
     {
       status: 200,
