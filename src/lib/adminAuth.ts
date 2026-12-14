@@ -10,6 +10,13 @@ export interface AdminLoginPayload {
   expiresAt?: number;
 }
 
+export interface IpSecurityPolicy {
+  enabled: boolean;
+  maxFailsBeforeLock: number;
+  lockDurationMinutes: number;
+  maxLocksBeforeBlacklist: number;
+}
+
 export interface IpSecurityStatus {
   allowed: boolean;
   blacklisted: boolean;
@@ -19,6 +26,7 @@ export interface IpSecurityStatus {
   lockCount: number;
   failedAttempts: number;
   blacklistReason: string | null;
+  policy?: IpSecurityPolicy;
 }
 
 export interface IpSecurityRecordItem {
