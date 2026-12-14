@@ -1,7 +1,7 @@
 {
   "app": "Canaan Shin Sheng Christian Church",
-  "exportedAt": "2026-12-14T07:50:40.643Z",
-  "version": "version-2026-12-13-nine-sermons-official",
+  "exportedAt": "2026-12-14T09:03:20.956Z",
+  "version": "2.0",
   "stats": {
     "totalSermons": 9,
     "totalEvents": 4,
@@ -1625,7 +1625,5 @@
         "prayedCount": 36
       }
     ]
-  },
-  "lastUpdated": "2026-12-13T18:00:00.000Z",
-  "dailyEventsDate": "2026-12-13"
+  }
 }
