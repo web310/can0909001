@@ -26,6 +26,31 @@ export interface DailyDevotion {
 
 export const DAILY_DEVOTIONS: DailyDevotion[] = [
   {
+    "id": 79105,
+    "dateStr": "2026-12-22",
+    "titleZh": "上帝的兒女",
+    "titleEn": "Children of God",
+    "authorZh": "夏莉珊",
+    "authorEn": "Lisa M. Samra",
+    "passageReadingZh": "約翰一書 3:18-24",
+    "passageReadingEn": "1 John 3:18-24",
+    "verseZh": "我們的心若責備我們，上帝比我們的心大，一切事沒有不知道的。",
+    "verseEn": "If our hearts condemn us, we know that God is greater than our hearts, and he knows everything.",
+    "referenceZh": "約翰一書 3 章 20 節",
+    "referenceEn": "1 John 3:20",
+    "reflectionZh": "你是否曾因自身的軟弱或失敗而陷入內心的自責，甚至懷疑自己是否配得上帝的愛？當內心聲音指責你時，上帝「比我們的心大」這項真理如何釋放你？",
+    "reflectionEn": "Have you ever felt trapped in self-condemnation after a failure, questioning whether you truly belong in God's family? How does the truth that \"God is greater than our hearts\" bring profound peace to your soul?",
+    "prayerZh": "慈愛的天父，感謝祢藉著耶穌基督接納我成為祢寶貴的兒女。當控告與自我懷疑攻擊我時，求祢聖靈親自對我的心說話，提醒我：祢的慈愛與赦罪恩典遠大於我的軟弱。奉主耶穌的名禱告，阿們！",
+    "prayerEn": "Loving Father, thank You for adopting me as Your precious child through Jesus Christ. When self-doubt and guilt arise, quiet my heart with the truth that Your sovereign grace is far greater than my failures. In Jesus' name, Amen.",
+    "thoughtZh": "我們的身分不在於我們做得多好，而在於上帝多麼深愛我們。",
+    "thoughtEn": "Our identity is not defined by our performance, but by how deeply we are loved by God.",
+    "contentZh": "在日常生活中，我們很容易將自己的價值建立在外界的評價、工作成效或人際關係上。一旦出現差錯，內心的責備之聲往往如潮水般湧來。然而，使徒約翰在《約翰一書》3章20節發出滿有盼望的宣告：「我們的心若責備我們，上帝比我們的心大，一切事沒有不知道的。」\n\n天父比我們自己更清楚我們的軟弱、掙扎與悔意。祂的愛不受限於我們今日的表現，因為祂早已在十字架上付清贖價。當我們以真誠的愛彼此相愛、信靠耶穌基督的名時，我們就能坦然無懼地住在祂裡面，享受作神兒女的平安。",
+    "contentEn": "Too often we measure our worth by achievements, approval, or how well we handle life. When we stumble, self-condemnation quickly whispers doubts. But John reminds us: \"God is greater than our hearts, and he knows everything.\" God sees beyond our temporary failures to our sincere desire to follow Him, anchoring our security in His unconditional love.",
+    "sourceNameZh": "每日經文靈修",
+    "sourceNameEn": "Daily Devotional",
+    "sourceUrl": "#"
+  },
+  {
     "id": 79104,
     "dateStr": "2026-12-21",
     "titleZh": "以馬內利：神與我們同在",
