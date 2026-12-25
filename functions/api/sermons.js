@@ -1,6 +1,74 @@
 // Cloudflare Pages Function: /api/sermons
 const DEFAULT_SERMONS = [
   {
+    "id": "sermon-20261227",
+    "title": "Love Your Spiritual Home — The Church",
+    "titleZh": "愛你屬靈的家—教會",
+    "speaker": "Teacher Fusen Zhang",
+    "speakerZh": "張福森 老師",
+    "date": "2026-12-27",
+    "scripture": "Ephesians 2:9; Psalm 133:1",
+    "scriptureZh": "以弗所書第 2 章第 9 節；詩篇第 133 篇第 1 節",
+    "series": "Sunday Message",
+    "seriesZh": "主日證道",
+    "summary": "Sunday worship service at Canaan Shin Sheng Christian Church. Teacher Fusen Zhang preached on \"Love Your Spiritual Home — The Church\", helping us deepen our appreciation of the church as a spiritual family, learning to love, accept, support, and care for one another in Christ, building God's house together in love and grace, and living out Christ's witness in daily life.",
+    "summaryZh": "加南新生基督教會主日崇拜，張福森 老師證道傳講《愛你屬靈的家—教會》。幫助我們更深體會教會作為屬靈家庭的意義，學習在基督裡彼此相愛、接納、扶持與關懷，同心建立神的家，讓教會成為充滿愛與恩典的地方，並在生活中活出基督的見證。",
+    "points": [
+      "1. Deepening our understanding of the church as our spiritual family",
+      "2. Loving, accepting, supporting, and caring for one another in Christ",
+      "3. Building God's house together as a place filled with love and grace",
+      "4. Living out the witness of Christ in daily life",
+      "Memory Verse: How good and pleasant it is when God's people live together in unity! (Psalm 133:1)"
+    ],
+    "pointsZh": [
+      "一、更深體會教會作為屬靈家庭的意義",
+      "二、在基督裡彼此相愛、接納、扶持與關懷",
+      "三、同心建立神的家，讓教會成為充滿愛與恩典的地方",
+      "四、在生活中活出基督的見證",
+      "背誦經文：看哪、弟兄和睦同居、是何等的善、何等的美。（詩篇第 133 篇第 1 節）"
+    ],
+    "pdfUrl": "/assets/aistudio/1227-26_____b2445a43.pdf",
+    "videoUrl": "",
+    "videoPasscode": "25226",
+    "showVideo": false,
+    "showAudio": false
+  },
+  {
+    "id": "sermon-20261220",
+    "title": "Counting Blessings, Stepping into a New Journey",
+    "titleZh": "數算恩典，迎向新程",
+    "speaker": "Elder Wansi",
+    "speakerZh": "萬四 長老",
+    "date": "2026-12-20",
+    "scripture": "Psalm 103:2",
+    "scriptureZh": "詩篇第 103 篇第 2 節",
+    "series": "Sunday Message",
+    "seriesZh": "主日證道",
+    "summary": "Christmas Sunday Special Worship Service at Canaan Shin Sheng Christian Church. Elder Wansi preached on \"Counting Blessings, Stepping into a New Journey\" from Psalm 103:2, reminding us to count God's blessings as we reflect on the past year and to hold fast in faith as we face the future—continuing in unity and love to follow the Lord toward new mission and challenges.",
+    "summaryZh": "加南新生基督教會聖誕主日特別音樂崇拜，萬四 長老證道傳講《數算恩典，迎向新程》，分享經文「詩篇第 103 篇第 2 節」。提醒我們在回顧過去時數算上帝的恩典，在面對未來時持守信心，願我們教會在新的一年繼續同心合意、彼此相愛，跟隨主的帶領，迎向新的使命與挑戰。",
+    "points": [
+      "1. Introduction: Pausing to count the Lord's blessings",
+      "2. Looking Back on the Past Year: Seeing God's grace (Preservation & growth; walking with us through trials)",
+      "3. Reflecting on the Present: Reaffirming the church's mission (Worship at the center; passing faith across generations; blessing the community)",
+      "4. Looking Ahead: Walking together in unity toward new mission (Prayerful; loving & united; evangelistic; equipping & maturing believers)",
+      "5. Conclusion: Moving forward with gratitude and faith",
+      "6. Closing Prayer"
+    ],
+    "pointsZh": [
+      "（一）引言：停下腳步，數算主恩",
+      "（二）回顧過去一年：看見上帝恩典（1. 感謝上帝保守教會存在與增長；2. 感謝上帝在困難中與我們同行）",
+      "（三）反思現在：重新確認教會的使命（1. 讓敬拜成為生命的中心；2. 讓信仰在不同世代中傳承；3. 讓教會成為社區的祝福）",
+      "（四）展望未來：同心同行，迎向新使命（1. 更注重禱告；2. 更有愛與合一；3. 積極傳福音；4. 裝備與成全人）",
+      "（五）結語：帶著感恩的心，憑著信心向前行",
+      "（六）結束禱告"
+    ],
+    "pdfUrl": "/assets/aistudio/1220-26____8a0d581a.pdf",
+    "videoUrl": "",
+    "videoPasscode": "25226",
+    "showVideo": false,
+    "showAudio": false
+  },
+  {
     "id": "sermon-20261213",
     "title": "The Message in the Genealogy",
     "titleZh": "家譜中的信息",
@@ -211,62 +279,6 @@ const DEFAULT_SERMONS = [
       "（二）明白神旨意的三個先決條件（決心遵行、先遵行已知命令、不怕等候）",
       "（三）神引導我們的三個途徑（聖靈內在感動、環境外在印證、順服屬靈長輩提醒）",
       "（四）與主同行的操練"
-    ],
-    "videoUrl": "",
-    "videoPasscode": "25226",
-    "showVideo": false,
-    "showAudio": false
-  },
-  {
-    "id": "sermon-20261025",
-    "title": "From Wheel to Wheel",
-    "titleZh": "從輪到輪",
-    "speaker": "Rev. Jiasheng Huang",
-    "speakerZh": "黃嘉生 牧師",
-    "date": "2026-10-25",
-    "scripture": "Jeremiah 18:3-6",
-    "scriptureZh": "耶利米書 18 章 3-6 節",
-    "series": "Sunday Message",
-    "seriesZh": "主日證道",
-    "summary": "Sunday sermon delivered at Canaan Shin Sheng Christian Church by Rev. Jiasheng Huang on \"From Wheel to Wheel\", reflecting on Jeremiah 18:3-6.",
-    "summaryZh": "加南新生基督教會主日崇拜，黃嘉生 牧師證道傳講《從輪到輪》，分享經文「耶利米書 18 章 3-6 節」，勉勵弟兄姊妹如同窯匠手中的泥土，甘心交在神手中接受陶造與更新，活出合主心意的榮美器皿。",
-    "points": [
-      "1. The clay marred in the hands of the potter (Human frailty and flaws)",
-      "2. Remade on the wheel into another vessel (The re-creation of God's grace)",
-      "3. Yielding completely to the potter's sovereign hand (A vessel fit for the Master's use)"
-    ],
-    "pointsZh": [
-      "一、泥在窯匠手中做壞（生命的軟弱與瑕疵）",
-      "二、轉輪上重塑新器皿（上帝恩典的再造）",
-      "三、全然順服主手陶造（活出合乎主用的器皿）"
-    ],
-    "videoUrl": "",
-    "videoPasscode": "25226",
-    "showVideo": false,
-    "showAudio": false
-  },
-  {
-    "id": "sermon-20261018",
-    "title": "From Many to One",
-    "titleZh": "從許多到一個",
-    "speaker": "Rev. Yijun Guo",
-    "speakerZh": "郭易君 牧師",
-    "date": "2026-10-18",
-    "scripture": "Philippians 3:1-11",
-    "scriptureZh": "腓立比書三章 1-11 節",
-    "series": "Sunday Message",
-    "seriesZh": "主日證道",
-    "summary": "Sunday sermon delivered at Canaan Shin Sheng Christian Church by Rev. Yijun Guo on \"From Many to One\", reflecting on Philippians 3:1-11.",
-    "summaryZh": "加南新生基督教會主日崇拜，郭易君 牧師證道傳講《從許多到一個》，分享經文「腓立比書三章 1-11 節」，勉勵弟兄姊妹放下世上諸多世俗牽掛，以認識耶穌基督為至寶，專一倚靠主並活出以基督為中心的生命。",
-    "points": [
-      "1. Guard against confidence in the flesh (Philippians 3:1-6)",
-      "2. Counting all things as loss compared to knowing Christ (Philippians 3:7-9)",
-      "3. Knowing the power of His resurrection and the fellowship of His suffering (Philippians 3:10-11)"
-    ],
-    "pointsZh": [
-      "一、防備肉體的自誇與虛榮（腓立比書 3:1-6）",
-      "二、以認識主基督耶穌為至寶（腓立比書 3:7-9）",
-      "三、曉得基督復活的大能與同受苦（腓立比書 3:10-11）"
     ],
     "videoUrl": "",
     "videoPasscode": "25226",
