@@ -20,7 +20,7 @@ import { AdminSecurityModal } from './components/AdminSecurityModal';
 import { GlobalGitHubSyncModal } from './components/GlobalGitHubSyncModal';
 import { EmailJSConfigModal } from './components/EmailJSConfigModal';
 import { SMTPConfigModal } from './components/SMTPConfigModal';
-import { ChristmasBackdrop } from './components/ChristmasBackdrop';
+import { NewYearBackdrop } from './components/NewYearBackdrop';
 import {
   AdminLoginPayload,
   AdminSessionUser,
@@ -73,8 +73,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#faf7f2] text-slate-800 font-sans antialiased flex flex-col relative">
-      <ChristmasBackdrop />
+    <div className="min-h-screen bg-[#fdf7f4] text-slate-800 font-sans antialiased flex flex-col relative">
+      <NewYearBackdrop />
       {/* Sticky Header Navigation */}
       <Navbar
         lang={lang}

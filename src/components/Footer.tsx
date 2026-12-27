@@ -3,7 +3,7 @@ import { Language } from '../types';
 import { CHURCH_INFO } from '../data/churchData';
 import { ChurchLogo } from './ChurchLogo';
 import { MapPin, Phone, Mail, Clock, Heart, ShieldCheck, ArrowUp, Youtube } from 'lucide-react';
-import xmasGarlandBgUrl from '../assets/images/christmas_festive_garland_bg_1796665790569.jpg';
+import newYearDarkBgUrl from '../assets/images/new_year_red_festive_dark_bg_1798327777152.jpg';
 
 interface FooterProps {
   lang: Language;
@@ -17,15 +17,15 @@ export const Footer: React.FC<FooterProps> = ({ lang, onOpenGiving, onOpenAI }) 
   };
 
   return (
-    <footer className="relative overflow-hidden bg-[#05140e] text-slate-300 border-t border-emerald-800/50">
+    <footer className="relative overflow-hidden bg-[#2b050a] text-slate-300 border-t border-[#e6b84c]/35">
       <div aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none">
         <img
-          src={xmasGarlandBgUrl}
+          src={newYearDarkBgUrl}
           alt=""
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-bottom opacity-25"
+          className="w-full h-full object-cover object-bottom opacity-45"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#04100b] via-[#05140e]/85 to-[#061811]/95" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#210408] via-[#32060b]/80 to-[#3b070e]/88" />
       </div>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-12 relative z-10">
         

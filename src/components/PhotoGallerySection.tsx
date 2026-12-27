@@ -15,7 +15,7 @@ import { PhotoEditModal } from './PhotoEditModal';
 import { BatchPhotoEditModal } from './BatchPhotoEditModal';
 import { GalleryGitHubSyncModal } from './GalleryGitHubSyncModal';
 import { GoogleAlbumModal } from './GoogleAlbumModal';
-import xmasGarlandBgUrl from '../assets/images/christmas_festive_garland_bg_1796665790569.jpg';
+import newYearDarkBgUrl from '../assets/images/new_year_red_festive_dark_bg_1798327777152.jpg';
 import { 
   Images, 
   ExternalLink, 
@@ -1072,19 +1072,19 @@ export const PhotoGallerySection: React.FC<PhotoGalleryProps> = ({ lang, adminEm
   const currentPhoto = selectedPhotoIndex !== null ? filteredPhotos[selectedPhotoIndex] : null;
 
   return (
-    <section id="gallery" className="py-20 md:py-28 bg-[#05140e] text-white relative overflow-hidden">
+    <section id="gallery" className="py-20 md:py-28 bg-[#3b070e] text-white relative overflow-hidden">
       <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
         <img
-          src={xmasGarlandBgUrl}
+          src={newYearDarkBgUrl}
           alt=""
           aria-hidden="true"
-          className="w-full h-full object-cover opacity-25"
+          className="w-full h-full object-cover opacity-50"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#05140e]/90 via-[#081c14]/75 to-[#05140e]/95" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#33060c]/84 via-[#5e0c16]/62 to-[#33060c]/92" />
       </div>
       {/* Background Decorative Lighting */}
-      <div className="absolute top-0 left-1/4 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-rose-700/15 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute top-0 left-1/4 w-96 h-96 bg-[#e6b84c]/15 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-[#a41623]/25 rounded-full blur-3xl pointer-events-none" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         

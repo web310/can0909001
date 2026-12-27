@@ -5,7 +5,7 @@ import { BookOpen, Bookmark, Phone, Sparkles, CheckCircle2, ChevronLeft, Chevron
 import { translateDateWeekdayToEn, translateScriptureToEn } from '../utils/translationHelper';
 import { getWeekScheduleFromAnnual } from '../data/annualBibleReading';
 import { AnnualBibleReadingModal } from './AnnualBibleReadingModal';
-import xmasSnowBgUrl from '../assets/images/christmas_snow_parchment_1796665789746.jpg';
+import newYearParchmentUrl from '../assets/images/new_year_red_ivory_parchment_1798327778541.jpg';
 
 interface WeeklyHighlightProps {
   lang: Language;
@@ -71,15 +71,15 @@ export const WeeklyBulletinHighlight: React.FC<WeeklyHighlightProps> = ({ lang }
   const readingRange = lang === 'zh' ? autoWeeklyPlan.rangeZh : autoWeeklyPlan.rangeEn;
 
   return (
-    <section id="bulletin" className="py-16 bg-[#faf7f2] border-y border-red-900/15 text-slate-800 scroll-mt-20 relative overflow-hidden">
+    <section id="bulletin" className="py-16 bg-[#fdf7f4] border-y border-[#a41623]/15 text-slate-800 scroll-mt-20 relative overflow-hidden">
       <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
         <img
-          src={xmasSnowBgUrl}
+          src={newYearParchmentUrl}
           alt=""
           aria-hidden="true"
-          className="w-full h-full object-cover opacity-65"
+          className="w-full h-full object-cover opacity-72"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#faf7f2]/75 via-[#faf7f2]/65 to-[#faf7f2]/85" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#fdf7f4]/68 via-[#fdf7f4]/55 to-[#fdf7f4]/78" />
       </div>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 relative z-10">
         

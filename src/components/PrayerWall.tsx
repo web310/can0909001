@@ -12,7 +12,7 @@ import { translateAuthorToEn, translatePrayerTitleToEn, translatePrayerContentTo
 import { sendPrayerEmailJS } from '../lib/emailService';
 import { AdminPrayerManagementModal } from './AdminPrayerManagementModal';
 import { PrayerGitHubSyncModal } from './PrayerGitHubSyncModal';
-import xmasGarlandBgUrl from '../assets/images/christmas_festive_garland_bg_1796665790569.jpg';
+import newYearDarkBgUrl from '../assets/images/new_year_red_festive_dark_bg_1798327777152.jpg';
 
 // Helpers to track permanently deleted prayers so they are never resurrected
 const getDeletedPrayerKeys = (): Set<string> => {
@@ -351,15 +351,15 @@ export const PrayerWall: React.FC<PrayerProps> = ({
   const filteredPrayers = prayers.filter(p => filterCategory === 'all' || p.category === filterCategory);
 
   return (
-    <section id="prayer" className="py-20 bg-[#05140e] text-white relative overflow-hidden">
+    <section id="prayer" className="py-20 bg-[#3b070e] text-white relative overflow-hidden">
       <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
         <img
-          src={xmasGarlandBgUrl}
+          src={newYearDarkBgUrl}
           alt=""
           aria-hidden="true"
-          className="w-full h-full object-cover opacity-25"
+          className="w-full h-full object-cover opacity-50"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#05140e]/90 via-[#081c14]/75 to-[#05140e]/95" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#33060c]/84 via-[#5e0c16]/62 to-[#33060c]/92" />
       </div>
       {/* Toast Notification */}
       {toastMsg && (

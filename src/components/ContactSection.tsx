@@ -111,7 +111,7 @@ ${formData.message}
   };
 
   return (
-    <section id="contact" className="py-20 bg-[#eef3ef] text-slate-800 relative overflow-hidden">
+    <section id="contact" className="py-20 bg-[#f7ece7] text-slate-800 relative overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 relative z-10">
         
         {/* Section Header */}
