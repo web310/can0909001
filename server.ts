@@ -3605,10 +3605,10 @@ Return ONLY valid JSON.
     return response;
   };
 
-  // Backend endpoint to sync ALL church data directly to GitHub repo
+  // Backend endpoint to sync ALL church data & workspace source/assets directly to GitHub repo
   app.post("/api/github/sync-all", async (req: express.Request, res: express.Response) => {
     try {
-      const { token, owner: rawOwner, repo: rawRepo, branch, data, commitMessage } = req.body || {};
+      const { token, owner: rawOwner, repo: rawRepo, branch, data, commitMessage, mode, dryRun } = req.body || {};
       const cfg = loadGitHubConfig();
       const { owner, repo } = normalizeGitHubOwnerRepo(rawOwner || cfg.owner, rawRepo || cfg.repo);
       const cleanToken = normalizeGitHubToken(token);
@@ -3621,6 +3621,8 @@ Return ONLY valid JSON.
       }
 
       const activeBranch = branch || cfg.branch || "main";
+      const isWorkspaceOnlySync =
+        mode === "workspace" || !data || typeof data !== "object" || Object.keys(data).length === 0;
 
       // Pre-validate GitHub Token & Repository Access before processing files
       const preCheckRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}`, cleanToken);
@@ -3645,30 +3647,95 @@ Return ONLY valid JSON.
         return res.status(preCheckRes.status).json({ error: errMsg });
       }
 
-      const sermonsList = sanitizeAndLimitSermonsBackend(
-        Array.isArray(data?.sermons) ? data.sermons : inMemorySermons
-      );
-      const eventsList = Array.isArray(data?.events) ? data.events : inMemoryEvents;
-      const photosList = Array.isArray(data?.photos) ? data.photos : [];
-      const categoriesList = Array.isArray(data?.categories) ? data.categories : [];
-      const albumsList = Array.isArray(data?.albums) ? data.albums : [];
-      const bulletinData = data?.bulletin || {};
-      const prayersList = Array.isArray(data?.prayers) ? data.prayers : [];
+      const cwd = process.cwd();
+      const fileMap = new Map<string, Buffer>();
 
-      // Update in-memory sermons
-      if (Array.isArray(data?.sermons)) {
-        inMemorySermons = persistSermonsToFile(sermonsList);
+      const addDiskFile = (relPath: string) => {
+        const normalized = relPath.replace(/\\/g, "/");
+        const fullPath = path.join(cwd, normalized);
+        if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+          fileMap.set(normalized, fs.readFileSync(fullPath));
+        }
+      };
+
+      const collectDirFiles = (relDir: string, shouldInclude: (relPath: string) => boolean) => {
+        const absDir = path.join(cwd, relDir);
+        if (!fs.existsSync(absDir)) return;
+        const walk = (dir: string) => {
+          for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const fullPath = path.join(dir, entry.name);
+            const relPath = path.relative(cwd, fullPath).replace(/\\/g, "/");
+            if (entry.isDirectory()) {
+              walk(fullPath);
+            } else if (entry.isFile() && shouldInclude(relPath)) {
+              fileMap.set(relPath, fs.readFileSync(fullPath));
+            }
+          }
+        };
+        walk(absDir);
+      };
+
+      // Exclude unreferenced old Christmas theme backgrounds and chat debug screenshots
+      const EXCLUDED_SRC_IMAGES = new Set([
+        "src/assets/images/christmas_festive_garland_bg_1796665790569.jpg",
+        "src/assets/images/christmas_sanctuary_hero_1796665790085.jpg",
+        "src/assets/images/christmas_snow_parchment_1796665789746.jpg"
+      ]);
+      const isDebugScreenshot = (relPath: string): boolean =>
+        /^public\/assets\/aistudio\/image_[a-zA-Z0-9_-]+\.png$/i.test(relPath);
+
+      // Collect complete workspace content verbatim from disk
+      collectDirFiles("src", (p) => !EXCLUDED_SRC_IMAGES.has(p));
+      collectDirFiles("functions", () => true);
+      collectDirFiles("scripts", () => true);
+      collectDirFiles("public", (p) => !isDebugScreenshot(p));
+
+      // Root project/config files (never include .env or data/ secrets)
+      for (const rootFile of [
+        "server.ts",
+        "index.html",
+        "package.json",
+        "tsconfig.json",
+        "vite.config.ts",
+        "metadata.json",
+        ".gitignore",
+        ".nvmrc",
+        ".env.example"
+      ]) {
+        addDiskFile(rootFile);
       }
 
-      // Update in-memory events
-      if (Array.isArray(data?.events)) {
-        inMemoryEvents = data.events;
-        persistEventsToFile(data.events);
-      }
+      // Track dataset counts for commit message when client passes `data`
+      let sermonsCount = 0;
+      let eventsCount = 0;
+      let photosCount = 0;
 
-      // Generate file contents
-      const versionStr = `version-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`;
-      const sermonsTs = `import { Sermon } from '../types';
+      if (!isWorkspaceOnlySync) {
+        const hasSermons = Array.isArray(data?.sermons);
+        const hasEvents = Array.isArray(data?.events);
+        const sermonsList = sanitizeAndLimitSermonsBackend(hasSermons ? data.sermons : inMemorySermons);
+        const eventsList = hasEvents ? data.events : inMemoryEvents;
+        const photosList = Array.isArray(data?.photos) ? data.photos : [];
+        const categoriesList = Array.isArray(data?.categories) ? data.categories : [];
+        const albumsList = Array.isArray(data?.albums) ? data.albums : [];
+        const bulletinData = data?.bulletin || {};
+        const prayersList = Array.isArray(data?.prayers) ? data.prayers : [];
+
+        sermonsCount = sermonsList.length;
+        eventsCount = eventsList.length;
+        photosCount = photosList.length;
+
+        if (hasSermons) {
+          inMemorySermons = persistSermonsToFile(sermonsList);
+        }
+        if (hasEvents) {
+          inMemoryEvents = eventsList;
+          persistEventsToFile(eventsList);
+        }
+
+        const versionStr = `version-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`;
+        if (hasSermons) {
+          const sermonsTs = `import { Sermon } from '../types';
 
 // ============================================================================
 // CANAAN SHIN SHENG CHRISTIAN CHURCH - SUNDAY SERMONS MASTER DATA
@@ -3686,8 +3753,11 @@ export const SERMON_CONTENT_LIST: Sermon[] = ${JSON.stringify(sermonsList, null,
 export const INITIAL_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
 export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
 `;
+          fileMap.set("src/data/sermonsData.ts", Buffer.from(sermonsTs, "utf-8"));
+        }
 
-      const eventsTs = `import { ChurchEvent } from '../types';
+        if (hasEvents) {
+          const eventsTs = `import { ChurchEvent } from '../types';
 
 // ============================================================================
 // CANAAN SHIN SHENG CHRISTIAN CHURCH - EVENTS & GATHERINGS MASTER DATA
@@ -3698,13 +3768,11 @@ export const RECENT_SERMONS: Sermon[] = SERMON_CONTENT_LIST;
 
 export const INITIAL_DEFAULT_EVENTS: ChurchEvent[] = ${JSON.stringify(eventsList, null, 2)};
 `;
+          fileMap.set("src/data/eventsData.ts", Buffer.from(eventsTs, "utf-8"));
+        }
 
-      const sermonStoragePath = path.join(process.cwd(), "src", "utils", "sermonStorage.ts");
-      const sermonStorageTs = fs.existsSync(sermonStoragePath)
-        ? fs.readFileSync(sermonStoragePath, "utf-8")
-        : "";
-
-      const galleryTs = `import { GalleryPhoto, GalleryCategory, GoogleAlbum } from '../types';
+        if (photosList.length > 0) {
+          const galleryTs = `import { GalleryPhoto, GalleryCategory, GoogleAlbum } from '../types';
 import choirImg from '../assets/images/canaan_worship_choir_1786671374150.jpg';
 import baptismImg from '../assets/images/canaan_baptism_service_1786671385015.jpg';
 import retreatImg from '../assets/images/canaan_retreat_camp_1786671399070.jpg';
@@ -3801,8 +3869,11 @@ export const isPhotoInCategory = (
   return false;
 };
 `;
+          fileMap.set("src/data/galleryData.ts", Buffer.from(galleryTs, "utf-8"));
+        }
 
-      const bulletinTs = `import { WEEKLY_BIBLE_READING } from './churchData';
+        if (bulletinData && typeof bulletinData === "object" && Object.keys(bulletinData).length > 0) {
+          const bulletinTs = `import { WEEKLY_BIBLE_READING } from './churchData';
 
 // ============================================================================
 // CANAAN SHIN SHENG CHRISTIAN CHURCH - WEEKLY BULLETIN & READING PLAN MASTER DATA
@@ -3849,8 +3920,11 @@ export interface BulletinData {
 
 export const INITIAL_BULLETIN_DATA: BulletinData = ${JSON.stringify(bulletinData, null, 2)};
 `;
+          fileMap.set("src/data/bulletinData.ts", Buffer.from(bulletinTs, "utf-8"));
+        }
 
-      const prayersTs = `import { PrayerRequest } from '../types';
+        if (prayersList.length > 0) {
+          const prayersTs = `import { PrayerRequest } from '../types';
 
 // ============================================================================
 // CANAAN SHIN SHENG CHRISTIAN CHURCH - PRAYER WALL MASTER DATA
@@ -3863,256 +3937,280 @@ export const PRAYERS_DATA_VERSION = "${versionStr}";
 
 export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, null, 2)};
 `;
-
-      const masterBackupJson = JSON.stringify({
-        app: "Canaan Shin Sheng Christian Church",
-        exportedAt: new Date().toISOString(),
-        version: "2.0",
-        stats: {
-          totalSermons: sermonsList.length,
-          totalEvents: eventsList.length,
-          totalPhotos: photosList.length,
-          totalCategories: categoriesList.length,
-          totalAlbums: albumsList.length,
-          totalPrayers: prayersList.length,
-        },
-        data: {
-          sermons: sermonsList,
-          events: eventsList,
-          photos: photosList,
-          categories: categoriesList,
-          albums: albumsList,
-          bulletin: bulletinData,
-          prayers: prayersList
+          fileMap.set("src/data/prayersData.ts", Buffer.from(prayersTs, "utf-8"));
         }
-      }, null, 2);
 
-      const churchDataPath = path.join(process.cwd(), "src", "data", "churchData.ts");
-      const annualReadingPath = path.join(process.cwd(), "src", "data", "annualBibleReading.ts");
-      const dailyDevotionPath = path.join(process.cwd(), "src", "data", "dailyDevotionData.ts");
-      const dailyDevotionCachePath = path.join(process.cwd(), "src", "data", "daily_devotions_cache.json");
-      const publicDailyDevotionPath = path.join(process.cwd(), "public", "daily-devotion.json");
-      const publicDailyEventsPath = path.join(process.cwd(), "public", "daily-events.json");
-      const updateDevotionScriptPath = path.join(process.cwd(), "scripts", "update-daily-devotion.mjs");
-      const updateEventsScriptPath = path.join(process.cwd(), "scripts", "update-daily-events.mjs");
-      const cfDevotionTodayPath = path.join(process.cwd(), "functions", "api", "daily-devotion", "today.js");
-      const cfDevotionGetPath = path.join(process.cwd(), "functions", "api", "daily-devotion", "get.js");
-      const cfEventsPath = path.join(process.cwd(), "functions", "api", "events.js");
-      const workflowDevotionPath = path.join(process.cwd(), ".github", "workflows", "daily-devotion.yml");
-      const workflowEventsPath = path.join(process.cwd(), ".github", "workflows", "daily-events.yml");
-
-      const cfAdminPath = path.join(process.cwd(), "functions", "api", "admin", "[[route]].js");
-      const cloudflareSermonsPath = path.join(process.cwd(), "functions", "api", "sermons.js");
-      const appFilesToSync = [
-        "server.ts",
-        "src/App.tsx",
-        "src/lib/adminAuth.ts",
-        "src/components/Navbar.tsx",
-        "src/components/AdminLoginModal.tsx",
-        "src/components/AdminSecurityModal.tsx",
-        "src/components/GlobalGitHubSyncModal.tsx",
-        "src/components/SermonGitHubSyncModal.tsx",
-        "src/components/PrayerGitHubSyncModal.tsx",
-      ]
-        .map((relPath) => {
-          const fullPath = path.join(process.cwd(), relPath);
-          return fs.existsSync(fullPath) ? { path: relPath, content: fs.readFileSync(fullPath, "utf-8") } : null;
-        })
-        .filter((item): item is { path: string; content: string } => Boolean(item));
-
-      const existingGalleryPath = path.join(process.cwd(), "src", "data", "galleryData.ts");
-      const existingBulletinPath = path.join(process.cwd(), "src", "data", "bulletinData.ts");
-      const effectiveGalleryTs =
-        photosList.length > 0
-          ? galleryTs
-          : fs.existsSync(existingGalleryPath)
-          ? fs.readFileSync(existingGalleryPath, "utf-8")
-          : galleryTs;
-      const effectiveBulletinTs =
-        bulletinData && typeof bulletinData === "object" && Object.keys(bulletinData).length > 0
-          ? bulletinTs
-          : fs.existsSync(existingBulletinPath)
-          ? fs.readFileSync(existingBulletinPath, "utf-8")
-          : bulletinTs;
-
-      const files = [
-        { path: "src/data/sermonsData.ts", content: sermonsTs },
-        ...(sermonStorageTs ? [{ path: "src/utils/sermonStorage.ts", content: sermonStorageTs }] : []),
-        ...(fs.existsSync(cloudflareSermonsPath) ? [{ path: "functions/api/sermons.js", content: fs.readFileSync(cloudflareSermonsPath, "utf-8") }] : []),
-        ...(fs.existsSync(cfEventsPath) ? [{ path: "functions/api/events.js", content: fs.readFileSync(cfEventsPath, "utf-8") }] : []),
-        ...(fs.existsSync(cfDevotionTodayPath) ? [{ path: "functions/api/daily-devotion/today.js", content: fs.readFileSync(cfDevotionTodayPath, "utf-8") }] : []),
-        ...(fs.existsSync(cfDevotionGetPath) ? [{ path: "functions/api/daily-devotion/get.js", content: fs.readFileSync(cfDevotionGetPath, "utf-8") }] : []),
-        ...(fs.existsSync(cfAdminPath) ? [{ path: "functions/api/admin/[[route]].js", content: fs.readFileSync(cfAdminPath, "utf-8") }] : []),
-        ...(fs.existsSync(updateDevotionScriptPath) ? [{ path: "scripts/update-daily-devotion.mjs", content: fs.readFileSync(updateDevotionScriptPath, "utf-8") }] : []),
-        ...(fs.existsSync(updateEventsScriptPath) ? [{ path: "scripts/update-daily-events.mjs", content: fs.readFileSync(updateEventsScriptPath, "utf-8") }] : []),
-        { path: "src/data/eventsData.ts", content: eventsTs },
-        { path: "src/data/galleryData.ts", content: effectiveGalleryTs },
-        { path: "src/data/bulletinData.ts", content: effectiveBulletinTs },
-        ...(prayersList.length > 0 ? [{ path: "src/data/prayersData.ts", content: prayersTs }] : []),
-        ...(fs.existsSync(churchDataPath) ? [{ path: "src/data/churchData.ts", content: fs.readFileSync(churchDataPath, "utf-8") }] : []),
-        ...(fs.existsSync(annualReadingPath) ? [{ path: "src/data/annualBibleReading.ts", content: fs.readFileSync(annualReadingPath, "utf-8") }] : []),
-        ...(fs.existsSync(dailyDevotionPath) ? [{ path: "src/data/dailyDevotionData.ts", content: fs.readFileSync(dailyDevotionPath, "utf-8") }] : []),
-        ...(fs.existsSync(dailyDevotionCachePath) ? [{ path: "src/data/daily_devotions_cache.json", content: fs.readFileSync(dailyDevotionCachePath, "utf-8") }] : []),
-        ...(fs.existsSync(publicDailyDevotionPath) ? [{ path: "public/daily-devotion.json", content: fs.readFileSync(publicDailyDevotionPath, "utf-8") }] : []),
-        ...(fs.existsSync(publicDailyEventsPath) ? [{ path: "public/daily-events.json", content: fs.readFileSync(publicDailyEventsPath, "utf-8") }] : []),
-        ...appFilesToSync,
-        { path: "public/canaan_master_data.json", content: masterBackupJson }
-      ];
-
-      // Fetch remote tree once so unchanged files are skipped and known SHAs avoid extra GET calls
-      const remoteBlobShaMap = new Map<string, string>();
-      try {
-        const treeRes = await githubFetchWithAuth(
-          `https://api.github.com/repos/${owner}/${repo}/git/trees/${activeBranch}?recursive=1&_nocache=${Date.now()}`,
-          cleanToken
-        );
-        if (treeRes.ok) {
-          const treeJson: any = await treeRes.json();
-          if (Array.isArray(treeJson?.tree)) {
-            for (const entry of treeJson.tree) {
-              if (entry?.type === "blob" && typeof entry.path === "string" && typeof entry.sha === "string") {
-                remoteBlobShaMap.set(entry.path, entry.sha);
-              }
+        if (hasSermons || hasEvents || photosList.length > 0 || prayersList.length > 0) {
+          const masterBackupJson = JSON.stringify({
+            app: "Canaan Shin Sheng Christian Church",
+            exportedAt: new Date().toISOString(),
+            version: "2.0",
+            stats: {
+              totalSermons: sermonsList.length,
+              totalEvents: eventsList.length,
+              totalPhotos: photosList.length,
+              totalCategories: categoriesList.length,
+              totalAlbums: albumsList.length,
+              totalPrayers: prayersList.length,
+            },
+            data: {
+              sermons: sermonsList,
+              events: eventsList,
+              photos: photosList,
+              categories: categoriesList,
+              albums: albumsList,
+              bulletin: bulletinData,
+              prayers: prayersList
             }
-          }
+          }, null, 2);
+          fileMap.set("public/canaan_master_data.json", Buffer.from(masterBackupJson, "utf-8"));
         }
-      } catch {
-        // Fallback to per-file GET if recursive tree lookup fails
       }
 
-      const computeGitBlobSha = (content: string): string => {
-        const buf = Buffer.from(content, "utf-8");
-        return crypto.createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
+      const files = Array.from(fileMap.entries()).map(([filePath, buffer]) => ({ path: filePath, buffer }));
+
+      const computeGitBlobSha = (buf: Buffer): string =>
+        crypto.createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
+
+      const formatGitHubErr = (status: number, errMsg: string): string => {
+        if (errMsg.includes("Resource not accessible") || status === 403) {
+          return `GitHub 權限不足 (403 Forbidden: Resource not accessible)。\n💡 請確認 Token 具有對倉庫「${owner}/${repo}」的寫入權限（Classic PAT 需勾選 repo；Fine-grained PAT 需將 Contents 設為 Read & Write）。`;
+        }
+        if (status === 401) {
+          return `GitHub 身份驗證失敗 (401 Bad credentials)。請確認您的 Personal Access Token 是否正確且尚未過期。`;
+        }
+        if (status === 404) {
+          return `找不到倉庫「${owner}/${repo}」或分支「${activeBranch}」(404 Not Found)。請檢查倉庫名稱拼寫或確認 Token 是否有此私有倉庫的存取權。`;
+        }
+        if (status === 422) {
+          return `GitHub 拒絕寫入 (422 Unprocessable Entity)。可能原因：該分支啟用保護規則或檔案格式受阻。\n訊息: ${errMsg}`;
+        }
+        return errMsg;
       };
 
-      // Update files sequentially via GitHub REST API
-      let lastSha = "latest";
-      let lastCommitUrl = `https://github.com/${owner}/${repo}`;
-      const defaultMsg = commitMessage || `feat(data): sync all church data (${sermonsList.length} sermons, ${eventsList.length} events, ${photosList.length} photos) - ${new Date().toISOString().slice(0, 10)}`;
-      const syncedFilePaths: string[] = [];
+      // Fetch current branch ref & base commit tree
+      const refRes = await githubFetchWithAuth(
+        `https://api.github.com/repos/${owner}/${repo}/git/ref/heads/${activeBranch}?_nocache=${Date.now()}`,
+        cleanToken
+      );
+      if (!refRes.ok) {
+        const errJson: any = await refRes.json().catch(() => ({}));
+        return res.status(refRes.status).json({ error: formatGitHubErr(refRes.status, errJson.message || `HTTP ${refRes.status}`) });
+      }
+      const refData: any = await refRes.json();
+      const baseCommitSha: string = refData.object?.sha;
 
-      for (const f of files) {
-        const localBlobSha = computeGitBlobSha(f.content);
-        const existingRemoteSha = remoteBlobShaMap.get(f.path);
-        if (existingRemoteSha && existingRemoteSha === localBlobSha) {
-          syncedFilePaths.push(f.path);
-          continue;
-        }
+      const baseCommitRes = await githubFetchWithAuth(
+        `https://api.github.com/repos/${owner}/${repo}/git/commits/${baseCommitSha}`,
+        cleanToken
+      );
+      if (!baseCommitRes.ok) {
+        const errJson: any = await baseCommitRes.json().catch(() => ({}));
+        return res.status(baseCommitRes.status).json({ error: formatGitHubErr(baseCommitRes.status, errJson.message || `HTTP ${baseCommitRes.status}`) });
+      }
+      const baseCommitData: any = await baseCommitRes.json();
+      const baseTreeSha: string = baseCommitData.tree?.sha;
 
-        let fileSha: string | undefined = existingRemoteSha;
-        if (!fileSha) {
-          try {
-            const getRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}?ref=${activeBranch}`, cleanToken);
-            if (getRes.ok) {
-              const info: any = await getRes.json();
-              fileSha = info.sha;
+      // Fetch full remote tree once to skip unchanged blobs accurately
+      const remoteBlobShaMap = new Map<string, string>();
+      const treeRes = await githubFetchWithAuth(
+        `https://api.github.com/repos/${owner}/${repo}/git/trees/${baseTreeSha}?recursive=1&_nocache=${Date.now()}`,
+        cleanToken
+      );
+      let remoteTruncated = false;
+      if (treeRes.ok) {
+        const treeJson: any = await treeRes.json();
+        remoteTruncated = Boolean(treeJson?.truncated);
+        if (Array.isArray(treeJson?.tree)) {
+          for (const entry of treeJson.tree) {
+            if (entry?.type === "blob" && typeof entry.path === "string" && typeof entry.sha === "string") {
+              remoteBlobShaMap.set(entry.path, entry.sha);
             }
-          } catch {
-            // ignore
           }
         }
-
-        const base64Content = Buffer.from(f.content, "utf-8").toString("base64");
-        let putResult = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}`, cleanToken, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            message: defaultMsg,
-            content: base64Content,
-            branch: activeBranch,
-            sha: fileSha
-          })
-        });
-
-        if (putResult.status === 409) {
-          // 409 Conflict: Refetch latest sha and retry once
-          let retrySha: string | undefined = undefined;
-          try {
-            const retryGet = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}?ref=${activeBranch}&_nocache=${Date.now()}`, cleanToken);
-            if (retryGet.ok) {
-              const retryInfo: any = await retryGet.json();
-              retrySha = retryInfo.sha;
-            }
-          } catch {}
-
-          putResult = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${f.path}`, cleanToken, {
-            method: "PUT",
-            headers: {
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              message: defaultMsg,
-              content: base64Content,
-              branch: activeBranch,
-              sha: retrySha
-            })
-          });
-        }
-
-        if (!putResult.ok) {
-          const errJson: any = await putResult.json().catch(() => ({}));
-          const errMsg = errJson.message || `GitHub error updating ${f.path} (HTTP ${putResult.status})`;
-          if (errMsg.includes("Resource not accessible") || putResult.status === 403) {
-            return res.status(403).json({
-              error: `GitHub 權限不足 (403 Forbidden: Resource not accessible)。\n💡 若您的倉庫屬於 Organization（例如 canaannewlife）：\n1. 請確認該 Token 具有完整的「repo」存取權限。\n2. 若為 Organization，請確認該 Organization 是否授權了此 Token，或在 Organization Settings -> Third-party application access policy 開啟權限。\n3. 若使用 Fine-grained Token，需選取此倉庫並將 Contents 設為 Read & Write。`
-            });
-          }
-          if (putResult.status === 401) {
-            return res.status(401).json({
-              error: `GitHub 身份驗證失敗 (401 Bad credentials)。請確認您的 Personal Access Token 是否正確且尚未過期。`
-            });
-          }
-          if (putResult.status === 404) {
-            return res.status(404).json({
-              error: `找不到倉庫「${owner}/${repo}」或分支「${activeBranch}」(404 Not Found)。請檢查倉庫名稱拼寫或確認 Token 是否有此私有倉庫的存取權。`
-            });
-          }
-          if (putResult.status === 422) {
-            return res.status(422).json({
-              error: `GitHub 拒絕寫入 (422 Unprocessable Entity)。可能原因：該分支啟用保護規則 (Branch Protection 禁止直接推送到 ${activeBranch}) 或檔案格式受阻。\n訊息: ${errMsg}`
-            });
-          }
-          return res.status(putResult.status).json({
-            error: errMsg
-          });
-        }
-
-        const resData: any = await putResult.json();
-        if (resData.commit?.sha) {
-          lastSha = resData.commit.sha.slice(0, 7);
-          lastCommitUrl = resData.commit.html_url || lastCommitUrl;
-        }
-        syncedFilePaths.push(f.path);
       }
 
-      // Best-effort push of GitHub Actions daily automation workflows (requires `workflow` scope on Classic PAT)
-      let workflowWarning: string | null = null;
-      const workflowsToPush = [
-        { localPath: workflowDevotionPath, repoPath: ".github/workflows/daily-devotion.yml", msg: "ci(devotion): ensure daily scripture devotion GitHub Actions workflow" },
-        { localPath: workflowEventsPath, repoPath: ".github/workflows/daily-events.yml", msg: "ci(events): ensure daily 00:00 events auto-prune & update workflow" }
+      // Diff local files against remote tree
+      const addedFiles: string[] = [];
+      const updatedFiles: string[] = [];
+      const changedFiles: Array<{ path: string; buffer: Buffer; localSha: string }> = [];
+      let unchangedCount = 0;
+
+      for (const f of files) {
+        const localSha = computeGitBlobSha(f.buffer);
+        const existingRemoteSha = remoteBlobShaMap.get(f.path);
+        if (existingRemoteSha && existingRemoteSha === localSha) {
+          unchangedCount++;
+          continue;
+        }
+        if (existingRemoteSha) {
+          updatedFiles.push(f.path);
+        } else {
+          addedFiles.push(f.path);
+        }
+        changedFiles.push({ path: f.path, buffer: f.buffer, localSha });
+      }
+
+      const obsoleteRemoteFiles = [
+        "src/components/ChristmasBackdrop.tsx"
       ];
-      for (const wf of workflowsToPush) {
-        if (!fs.existsSync(wf.localPath)) continue;
-        try {
-          let wfSha: string | undefined = undefined;
-          const wfGetRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${wf.repoPath}?ref=${activeBranch}`, cleanToken);
-          if (wfGetRes.ok) {
-            const wfInfo: any = await wfGetRes.json();
-            wfSha = wfInfo.sha;
-          }
-          const wfBase64 = Buffer.from(fs.readFileSync(wf.localPath, "utf-8"), "utf-8").toString("base64");
-          const wfPutRes = await githubFetchWithAuth(`https://api.github.com/repos/${owner}/${repo}/contents/${wf.repoPath}`, cleanToken, {
-            method: "PUT",
+      const deletedFiles = obsoleteRemoteFiles.filter((p) => remoteBlobShaMap.has(p));
+
+      // Check which workflows differ from remote
+      const workflowCandidates = [
+        { repoPath: ".github/workflows/daily-devotion.yml", msg: "ci(devotion): ensure daily scripture devotion GitHub Actions workflow" },
+        { repoPath: ".github/workflows/daily-events.yml", msg: "ci(events): ensure daily 00:00 events auto-prune & update workflow" }
+      ];
+      const changedWorkflows = workflowCandidates.filter((wf) => {
+        const fullPath = path.join(cwd, wf.repoPath);
+        if (!fs.existsSync(fullPath)) return false;
+        const localSha = computeGitBlobSha(fs.readFileSync(fullPath));
+        return remoteBlobShaMap.get(wf.repoPath) !== localSha;
+      });
+
+      if (dryRun === true) {
+        return res.json({
+          dryRun: true,
+          mode: isWorkspaceOnlySync ? "workspace" : "data",
+          baseCommitSha,
+          remoteTruncated,
+          totalLocalFiles: files.length,
+          unchangedCount,
+          addedFiles,
+          updatedFiles,
+          deletedFiles,
+          changedWorkflows: changedWorkflows.map((w) => w.repoPath)
+        });
+      }
+
+      let lastSha = baseCommitSha.slice(0, 7);
+      let lastCommitUrl = `https://github.com/${owner}/${repo}/commit/${baseCommitSha}`;
+      let alreadyUpToDate = false;
+      const syncedFilePaths: string[] = [];
+
+      if (changedFiles.length === 0 && deletedFiles.length === 0) {
+        alreadyUpToDate = true;
+      } else {
+        // Upload changed/new blobs via Git Data API (batch concurrency 4)
+        const treeEntries: Array<{ path: string; mode: string; type: string; sha: string | null }> = [];
+        const concurrency = 4;
+        for (let i = 0; i < changedFiles.length; i += concurrency) {
+          const batch = changedFiles.slice(i, i + concurrency);
+          const results = await Promise.all(
+            batch.map(async (f) => {
+              const blobRes = await githubFetchWithAuth(
+                `https://api.github.com/repos/${owner}/${repo}/git/blobs`,
+                cleanToken,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    content: f.buffer.toString("base64"),
+                    encoding: "base64"
+                  })
+                }
+              );
+              if (!blobRes.ok) {
+                const errJson: any = await blobRes.json().catch(() => ({}));
+                throw { status: blobRes.status, message: formatGitHubErr(blobRes.status, errJson.message || `Failed to upload blob for ${f.path} (HTTP ${blobRes.status})`) };
+              }
+              const blobData: any = await blobRes.json();
+              return { path: f.path, mode: "100644", type: "blob", sha: blobData.sha as string };
+            })
+          );
+          treeEntries.push(...results);
+        }
+
+        for (const delPath of deletedFiles) {
+          treeEntries.push({ path: delPath, mode: "100644", type: "blob", sha: null });
+        }
+
+        const newTreeRes = await githubFetchWithAuth(
+          `https://api.github.com/repos/${owner}/${repo}/git/trees`,
+          cleanToken,
+          {
+            method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              message: wf.msg,
-              content: wfBase64,
-              branch: activeBranch,
-              sha: wfSha
+              base_tree: baseTreeSha,
+              tree: treeEntries
             })
-          });
+          }
+        );
+        if (!newTreeRes.ok) {
+          const errJson: any = await newTreeRes.json().catch(() => ({}));
+          return res.status(newTreeRes.status).json({ error: formatGitHubErr(newTreeRes.status, errJson.message || `Failed to create tree (HTTP ${newTreeRes.status})`) });
+        }
+        const newTreeData: any = await newTreeRes.json();
+
+        const defaultMsg = commitMessage || (
+          isWorkspaceOnlySync
+            ? `chore(sync): sync full workspace (${addedFiles.length} added, ${updatedFiles.length} updated, ${deletedFiles.length} deleted) - ${new Date().toISOString().slice(0, 10)}`
+            : `feat(data): sync all church data (${sermonsCount} sermons, ${eventsCount} events, ${photosCount} photos) - ${new Date().toISOString().slice(0, 10)}`
+        );
+
+        const newCommitRes = await githubFetchWithAuth(
+          `https://api.github.com/repos/${owner}/${repo}/git/commits`,
+          cleanToken,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message: defaultMsg,
+              tree: newTreeData.sha,
+              parents: [baseCommitSha]
+            })
+          }
+        );
+        if (!newCommitRes.ok) {
+          const errJson: any = await newCommitRes.json().catch(() => ({}));
+          return res.status(newCommitRes.status).json({ error: formatGitHubErr(newCommitRes.status, errJson.message || `Failed to create commit (HTTP ${newCommitRes.status})`) });
+        }
+        const newCommitData: any = await newCommitRes.json();
+
+        const updateRefRes = await githubFetchWithAuth(
+          `https://api.github.com/repos/${owner}/${repo}/git/refs/heads/${activeBranch}`,
+          cleanToken,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sha: newCommitData.sha,
+              force: false
+            })
+          }
+        );
+        if (!updateRefRes.ok) {
+          const errJson: any = await updateRefRes.json().catch(() => ({}));
+          return res.status(updateRefRes.status).json({ error: formatGitHubErr(updateRefRes.status, errJson.message || `Failed to update branch ref (HTTP ${updateRefRes.status})`) });
+        }
+
+        lastSha = (newCommitData.sha || "").slice(0, 7);
+        lastCommitUrl = newCommitData.html_url || `https://github.com/${owner}/${repo}/commit/${newCommitData.sha}`;
+        syncedFilePaths.push(...addedFiles, ...updatedFiles, ...deletedFiles);
+      }
+
+      // Best-effort push of changed GitHub Actions workflows (requires `workflow` scope on Classic PAT)
+      let workflowWarning: string | null = null;
+      for (const wf of changedWorkflows) {
+        try {
+          const fullPath = path.join(cwd, wf.repoPath);
+          const wfSha = remoteBlobShaMap.get(wf.repoPath);
+          const wfBase64 = fs.readFileSync(fullPath).toString("base64");
+          const wfPutRes = await githubFetchWithAuth(
+            `https://api.github.com/repos/${owner}/${repo}/contents/${wf.repoPath}`,
+            cleanToken,
+            {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                message: wf.msg,
+                content: wfBase64,
+                branch: activeBranch,
+                ...(wfSha ? { sha: wfSha } : {})
+              })
+            }
+          );
           if (wfPutRes.ok) {
             const wfData: any = await wfPutRes.json();
             if (wfData.commit?.sha) {
@@ -4122,7 +4220,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
             syncedFilePaths.push(wf.repoPath);
           } else if (!workflowWarning) {
             const wfErr: any = await wfPutRes.json().catch(() => ({}));
-            workflowWarning = `全站資料已成功同步至 GitHub！但自動排程檔 (${wf.repoPath}) 未能寫入 (${wfErr.message || wfPutRes.status})——若為舊版 Token 缺少「workflow」權限，請勾選 repo + workflow 權限產生新 Token 後再同步一次即可。`;
+            workflowWarning = `全站內容已成功同步至 GitHub！但自動排程檔 (${wf.repoPath}) 未能寫入 (${wfErr.message || wfPutRes.status})——若為舊版 Token 缺少「workflow」權限，請勾選 repo + workflow 權限產生新 Token 後再同步一次即可。`;
           }
         } catch (wfEx: any) {
           if (!workflowWarning) {
@@ -4133,8 +4231,13 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
 
       return res.json({
         success: true,
+        alreadyUpToDate,
         commitSha: lastSha,
         commitUrl: lastCommitUrl,
+        addedFiles,
+        updatedFiles,
+        deletedFiles,
+        unchangedCount,
         syncedFiles: syncedFilePaths,
         filesUpdated: syncedFilePaths,
         workflowWarning,
@@ -4142,7 +4245,8 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
       });
     } catch (err: any) {
       console.error("Server GitHub sync-all error:", err);
-      return res.status(500).json({ error: err.message || "Failed to sync all data to GitHub" });
+      const status = typeof err?.status === "number" ? err.status : 500;
+      return res.status(status).json({ error: err?.message || "Failed to sync all data to GitHub" });
     }
   });
 
