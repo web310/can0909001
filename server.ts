@@ -3923,7 +3923,7 @@ export const INITIAL_BULLETIN_DATA: BulletinData = ${JSON.stringify(bulletinData
           fileMap.set("src/data/bulletinData.ts", Buffer.from(bulletinTs, "utf-8"));
         }
 
-        if (prayersList.length > 0) {
+        if (Array.isArray(data?.prayers)) {
           const prayersTs = `import { PrayerRequest } from '../types';
 
 // ============================================================================
@@ -3940,7 +3940,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
           fileMap.set("src/data/prayersData.ts", Buffer.from(prayersTs, "utf-8"));
         }
 
-        if (hasSermons || hasEvents || photosList.length > 0 || prayersList.length > 0) {
+        if (hasSermons || hasEvents || photosList.length > 0 || Array.isArray(data?.prayers)) {
           const masterBackupJson = JSON.stringify({
             app: "Canaan Shin Sheng Christian Church",
             exportedAt: new Date().toISOString(),
@@ -4293,78 +4293,223 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayersList, nu
     }
   });
 
-  // Backend endpoint to sync prayers directly to GitHub repo
+  // Backend endpoint to sync prayers directly to GitHub repo (supports optional clearFirst wipe-then-resync)
   app.post("/api/github/sync-prayers", async (req: express.Request, res: express.Response) => {
     try {
-      const { token, owner, repo, branch, path: targetPath, prayers, commitMessage } = req.body || {};
+      const { token, owner, repo, branch, path: targetPath, prayers, commitMessage, clearFirst } = req.body || {};
       const cfg = loadGitHubConfig();
       const cleanToken = normalizeGitHubToken(token);
       if (!cleanToken) return res.status(400).json({ error: "Token is required" });
       const { owner: targetOwner, repo: targetRepo } = normalizeGitHubOwnerRepo(owner || cfg.owner, repo || cfg.repo);
       const activeBranch = branch || cfg.branch || "main";
       const filePath = targetPath || "src/data/prayersData.ts";
-      const prayerList = Array.isArray(prayers) ? prayers : [];
+      const masterRelPath = "public/canaan_master_data.json";
+      const hasExplicitPrayers = Array.isArray(prayers);
+      const prayerList = hasExplicitPrayers ? prayers : inMemoryPrayers;
 
-      const prayersTs = `import { PrayerRequest } from '../types';
+      if (hasExplicitPrayers) {
+        inMemoryPrayers = prayerList;
+        persistPrayersToFile(inMemoryPrayers);
+      }
+
+      const buildPrayersTs = (list: any[]) => {
+        const ts = new Date().toISOString();
+        return `import { PrayerRequest } from '../types';
 
 // ============================================================================
 // CANAAN SHIN SHENG CHRISTIAN CHURCH - PRAYER WALL MASTER DATA
 // Auto-generated & Synced for GitHub Repository & Cloudflare Pages Deployment
-// Updated at: ${new Date().toISOString()}
-// Total Active Prayers: ${prayerList.length}
+// Updated at: ${ts}
+// Total Active Prayers: ${list.length}
 // ============================================================================
 
-export const PRAYERS_DATA_VERSION = "version-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}";
+export const PRAYERS_DATA_VERSION = "version-${ts.slice(0, 10)}-${Date.now().toString(36)}";
 
-export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(prayerList, null, 2)};
+export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(list, null, 2)};
 `;
+      };
 
-      // Get current sha
-      let currentSha: string | undefined = undefined;
+      const commitFilesAtomic = async (
+        filesToWrite: Array<{ path: string; content: string }>,
+        msg: string
+      ) => {
+        const refRes = await githubFetchWithAuth(
+          `https://api.github.com/repos/${targetOwner}/${targetRepo}/git/ref/heads/${activeBranch}?_nocache=${Date.now()}`,
+          cleanToken
+        );
+        if (!refRes.ok) {
+          const errJson: any = await refRes.json().catch(() => ({}));
+          throw { status: refRes.status, message: errJson.message || `Failed to read branch ref (${refRes.status})` };
+        }
+        const refData: any = await refRes.json();
+        const baseCommitSha: string = refData.object?.sha;
+
+        const baseCommitRes = await githubFetchWithAuth(
+          `https://api.github.com/repos/${targetOwner}/${targetRepo}/git/commits/${baseCommitSha}`,
+          cleanToken
+        );
+        if (!baseCommitRes.ok) {
+          const errJson: any = await baseCommitRes.json().catch(() => ({}));
+          throw { status: baseCommitRes.status, message: errJson.message || `Failed to read base commit (${baseCommitRes.status})` };
+        }
+        const baseCommitData: any = await baseCommitRes.json();
+        const baseTreeSha: string = baseCommitData.tree?.sha;
+
+        const treeEntries: Array<{ path: string; mode: string; type: string; sha: string }> = [];
+        for (const f of filesToWrite) {
+          const blobRes = await githubFetchWithAuth(
+            `https://api.github.com/repos/${targetOwner}/${targetRepo}/git/blobs`,
+            cleanToken,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                content: Buffer.from(f.content, "utf-8").toString("base64"),
+                encoding: "base64"
+              })
+            }
+          );
+          if (!blobRes.ok) {
+            const errJson: any = await blobRes.json().catch(() => ({}));
+            throw { status: blobRes.status, message: errJson.message || `Failed to create blob for ${f.path} (${blobRes.status})` };
+          }
+          const blobData: any = await blobRes.json();
+          treeEntries.push({ path: f.path, mode: "100644", type: "blob", sha: blobData.sha });
+        }
+
+        const newTreeRes = await githubFetchWithAuth(
+          `https://api.github.com/repos/${targetOwner}/${targetRepo}/git/trees`,
+          cleanToken,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries })
+          }
+        );
+        if (!newTreeRes.ok) {
+          const errJson: any = await newTreeRes.json().catch(() => ({}));
+          throw { status: newTreeRes.status, message: errJson.message || `Failed to create tree (${newTreeRes.status})` };
+        }
+        const newTreeData: any = await newTreeRes.json();
+
+        const newCommitRes = await githubFetchWithAuth(
+          `https://api.github.com/repos/${targetOwner}/${targetRepo}/git/commits`,
+          cleanToken,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: msg, tree: newTreeData.sha, parents: [baseCommitSha] })
+          }
+        );
+        if (!newCommitRes.ok) {
+          const errJson: any = await newCommitRes.json().catch(() => ({}));
+          throw { status: newCommitRes.status, message: errJson.message || `Failed to create commit (${newCommitRes.status})` };
+        }
+        const newCommitData: any = await newCommitRes.json();
+
+        const patchRefRes = await githubFetchWithAuth(
+          `https://api.github.com/repos/${targetOwner}/${targetRepo}/git/refs/heads/${activeBranch}`,
+          cleanToken,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sha: newCommitData.sha, force: false })
+          }
+        );
+        if (!patchRefRes.ok) {
+          const errJson: any = await patchRefRes.json().catch(() => ({}));
+          throw { status: patchRefRes.status, message: errJson.message || `Failed to update branch ref (${patchRefRes.status})` };
+        }
+
+        return {
+          sha: (newCommitData.sha || "").slice(0, 7),
+          fullSha: newCommitData.sha as string,
+          url: newCommitData.html_url || `https://github.com/${targetOwner}/${targetRepo}/commit/${newCommitData.sha}`
+        };
+      };
+
+      // Fetch current remote canaan_master_data.json so unrelated datasets stay untouched
+      let remoteMasterObj: any = null;
       try {
-        const getRes = await githubFetchWithAuth(`https://api.github.com/repos/${targetOwner}/${targetRepo}/contents/${filePath}?ref=${activeBranch}`, cleanToken);
-        if (getRes.ok) {
-          const info: any = await getRes.json();
-          currentSha = info.sha;
+        const masterGetRes = await githubFetchWithAuth(
+          `https://api.github.com/repos/${targetOwner}/${targetRepo}/contents/${masterRelPath}?ref=${activeBranch}&_nocache=${Date.now()}`,
+          cleanToken
+        );
+        if (masterGetRes.ok) {
+          const masterInfo: any = await masterGetRes.json();
+          if (masterInfo?.content) {
+            const decoded = Buffer.from(String(masterInfo.content).replace(/\s+/g, ""), "base64").toString("utf-8");
+            remoteMasterObj = JSON.parse(decoded);
+          }
         }
-      } catch {}
-
-      const base64Content = Buffer.from(prayersTs, "utf-8").toString("base64");
-      const defaultMsg = commitMessage || `feat(prayers): sync latest prayer wall (${prayerList.length} prayers) - ${new Date().toISOString().slice(0, 10)}`;
-
-      const putRes = await githubFetchWithAuth(`https://api.github.com/repos/${targetOwner}/${targetRepo}/contents/${filePath}`, cleanToken, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          message: defaultMsg,
-          content: base64Content,
-          branch: activeBranch,
-          sha: currentSha
-        })
-      });
-
-      if (!putRes.ok) {
-        const errJson: any = await putRes.json().catch(() => ({}));
-        if (putRes.status === 401) {
-          return res.status(401).json({
-            error: "GitHub 身份驗證失敗 (401 Bad credentials)。請確認您的 Personal Access Token 是否正確且尚未過期。"
-          });
-        }
-        return res.status(putRes.status).json({
-          error: errJson.message || `GitHub error (${putRes.status})`
-        });
+      } catch {
+        // Fallback to local master file if remote fetch fails
       }
 
-      const resData: any = await putRes.json();
+      if (!remoteMasterObj) {
+        const localMasterPath = path.join(process.cwd(), masterRelPath);
+        if (fs.existsSync(localMasterPath)) {
+          try {
+            remoteMasterObj = JSON.parse(fs.readFileSync(localMasterPath, "utf-8"));
+          } catch {}
+        }
+      }
+
+      const buildMasterJson = (list: any[]) => {
+        if (!remoteMasterObj || typeof remoteMasterObj !== "object") return null;
+        const cloned = JSON.parse(JSON.stringify(remoteMasterObj));
+        cloned.data = cloned.data || {};
+        cloned.data.prayers = list;
+        cloned.stats = cloned.stats || {};
+        cloned.stats.totalPrayers = list.length;
+        cloned.exportedAt = new Date().toISOString();
+        return JSON.stringify(cloned, null, 2);
+      };
+
+      let clearedCommit: { sha: string; fullSha: string; url: string } | null = null;
+      if (clearFirst === true) {
+        const emptyFiles: Array<{ path: string; content: string }> = [
+          { path: filePath, content: buildPrayersTs([]) }
+        ];
+        const emptyMaster = buildMasterJson([]);
+        if (emptyMaster) {
+          emptyFiles.push({ path: masterRelPath, content: emptyMaster });
+        }
+        clearedCommit = await commitFilesAtomic(
+          emptyFiles,
+          `chore(prayers): clear all prayer & thanksgiving entries on GitHub - ${new Date().toISOString().slice(0, 10)}`
+        );
+      }
+
+      const syncFiles: Array<{ path: string; content: string }> = [
+        { path: filePath, content: buildPrayersTs(prayerList) }
+      ];
+      const syncedMaster = buildMasterJson(prayerList);
+      if (syncedMaster) {
+        syncFiles.push({ path: masterRelPath, content: syncedMaster });
+      }
+      const defaultMsg =
+        commitMessage ||
+        `feat(prayers): sync latest prayer wall (${prayerList.length} prayers) - ${new Date().toISOString().slice(0, 10)}`;
+      const syncedCommit = await commitFilesAtomic(syncFiles, defaultMsg);
+
       return res.json({
         success: true,
-        commitSha: resData.commit?.sha?.slice(0, 7) || "latest",
-        commitUrl: resData.commit?.html_url || `https://github.com/${targetOwner}/${targetRepo}`
+        clearedCommitSha: clearedCommit?.sha || null,
+        clearedCommitUrl: clearedCommit?.url || null,
+        commitSha: syncedCommit.sha,
+        commitUrl: syncedCommit.url,
+        prayerCount: prayerList.length,
+        syncedFiles: syncFiles.map((f) => f.path)
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || "Failed to sync prayers" });
+      const status = typeof err?.status === "number" ? err.status : 500;
+      if (status === 401) {
+        return res.status(401).json({
+          error: "GitHub 身份驗證失敗 (401 Bad credentials)。請確認您的 Personal Access Token 是否正確且尚未過期。"
+        });
+      }
+      return res.status(status).json({ error: err?.message || "Failed to sync prayers" });
     }
   });
 
