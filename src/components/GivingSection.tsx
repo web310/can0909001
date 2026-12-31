@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Language } from '../types';
 import { CHURCH_INFO } from '../data/churchData';
 import { Heart, Mail, Smartphone, Check, Copy, X, Sparkles, MapPin, Building2, ThumbsUp, ShieldCheck, Clock } from 'lucide-react';
-import newYearParchmentUrl from '../assets/images/new_year_red_ivory_parchment_1798327778541.jpg';
+import newYearParchmentUrl from '../assets/images/lunar_firecracker_paper_bg_1798744889899.jpg';
 
 interface GivingProps {
   lang: Language;
@@ -357,15 +357,15 @@ export const GivingSection: React.FC<GivingProps> = ({ lang, isOpenModal = false
   }
 
   return (
-    <section id="giving" className="py-20 bg-[#fdf7f4] border-t border-[#a41623]/15 relative overflow-hidden">
+    <section id="giving" className="py-20 bg-[#fff8f0] border-t border-[#c81e1e]/18 relative overflow-hidden">
       <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
         <img
           src={newYearParchmentUrl}
           alt=""
           aria-hidden="true"
-          className="w-full h-full object-cover opacity-65"
+          className="w-full h-full object-cover opacity-82"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#fdf7f4]/68 via-[#fdf7f4]/58 to-[#fdf7f4]/80" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#fff8f0]/46 via-[#fff8f0]/34 to-[#fff8f0]/58" />
       </div>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         {renderGivingContent(false)}

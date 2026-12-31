@@ -73,7 +73,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#fdf7f4] text-slate-800 font-sans antialiased flex flex-col relative">
+    <div className="min-h-screen bg-[#fff8f0] text-slate-800 font-sans antialiased flex flex-col relative">
       <NewYearBackdrop />
       {/* Sticky Header Navigation */}
       <Navbar

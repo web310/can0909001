@@ -3,7 +3,7 @@ import { Language } from '../types';
 import { CHURCH_INFO, WEEKLY_SCHEDULE } from '../data/churchData';
 import { getNextSundayService, getNextSundaySchool, getNextThursdayPrayer, getNextCellGroupSaturday } from '../utils/scheduleHelper';
 import { Calendar, Clock, Video, Copy, Check, ExternalLink, MapPin, Sparkles } from 'lucide-react';
-import newYearDarkBgUrl from '../assets/images/new_year_red_festive_dark_bg_1798327777152.jpg';
+import newYearDarkBgUrl from '../assets/images/lunar_firecracker_dark_bg_1798744889252.jpg';
 
 interface NextServiceProps {
   lang: Language;
@@ -80,15 +80,15 @@ export const NextServiceBanner: React.FC<NextServiceProps> = ({ lang }) => {
   };
 
   return (
-    <section className="relative overflow-hidden bg-gradient-to-br from-[#a41623] via-[#750f19] to-[#3b070e] text-amber-50 py-12 px-4 sm:px-6 lg:px-8 shadow-inner border-y border-[#e6b84c]/50">
+    <section className="relative overflow-hidden bg-gradient-to-br from-[#b81b1b] via-[#7a1010] to-[#350908] text-amber-50 py-12 px-4 sm:px-6 lg:px-8 shadow-inner border-y border-[#f5b935]/60">
       <div aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none">
         <img
           src={newYearDarkBgUrl}
           alt=""
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center opacity-50 mix-blend-screen"
+          className="w-full h-full object-cover object-center opacity-70"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#570b13]/60 via-transparent to-[#3b070e]/75" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#3d0808]/65 via-[#4f0b0b]/30 to-[#350908]/70" />
       </div>
       <div className="max-w-7xl mx-auto relative z-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -132,7 +132,7 @@ export const NextServiceBanner: React.FC<NextServiceProps> = ({ lang }) => {
           </div>
 
           {/* Right Column: Weekly Schedule Quick Overview */}
-          <div className="lg:col-span-7 bg-[#33060c]/84 backdrop-blur-sm rounded-2xl p-6 sm:p-7 border border-[#e6b84c]/40 space-y-4">
+          <div className="lg:col-span-7 bg-[#2f0706]/84 backdrop-blur-sm rounded-2xl p-6 sm:p-7 border border-[#f5b935]/45 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-800/80 pb-3">
               <div className="flex items-center space-x-2.5">
                 <Calendar className="w-6 h-6 text-amber-300" />
@@ -170,7 +170,7 @@ export const NextServiceBanner: React.FC<NextServiceProps> = ({ lang }) => {
                 return (
                   <div 
                     key={idx}
-                    className="p-3.5 rounded-xl bg-[#540b14]/75 border border-[#e6b84c]/25 hover:bg-[#6e0e1a]/85 transition-colors relative"
+                    className="p-3.5 rounded-xl bg-[#540e0e]/78 border border-[#f5b935]/30 hover:bg-[#6e1212]/88 transition-colors relative"
                   >
                     <div className="flex items-center justify-between gap-1 mb-1">
                       <div className="text-sm sm:text-base text-amber-300 font-bold truncate">

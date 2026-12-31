@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Language } from '../types';
 import { CHURCH_INFO } from '../data/churchData';
 import { MapPin, Play, Heart, Sparkles, Clock, Sun, Copy, Check, BookOpen, ExternalLink, Calendar, ChevronRight, Search, RefreshCw } from 'lucide-react';
-import newYearHeroImgUrl from '../assets/images/new_year_red_sanctuary_hero_1798327778180.jpg';
+import newYearHeroImgUrl from '../assets/images/lunar_firecracker_hero_1798744890939.jpg';
 import { getTodayDevotion, fetchServerDailyDevotion } from '../data/dailyDevotionData';
 import { DailyDevotionModal } from './DailyDevotionModal';
 
@@ -71,18 +71,19 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenGiving, onOpenAI }) => {
   };
 
   return (
-    <section className="relative min-h-[90vh] pt-32 pb-20 md:pt-36 md:pb-28 flex items-center bg-[#3b070e] overflow-hidden text-white">
-      {/* New Year Sanctuary Background Image with Warm Champagne Candlelight Overlay */}
+    <section className="relative min-h-[90vh] pt-32 pb-20 md:pt-36 md:pb-28 flex items-center bg-[#350908] overflow-hidden text-white">
+      {/* Lunar New Year Firecracker Celebration Background with Warm Crimson & Gold Scrim */}
       <div className="absolute inset-0 z-0">
         <img 
           src={newYearHeroImgUrl} 
-          alt="Canaan Shin Sheng Christian Church New Year Sanctuary" 
+          alt="Canaan Shin Sheng Christian Church Lunar New Year Firecracker Celebration" 
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center opacity-58 scale-105 transform"
+          className="w-full h-full object-cover object-center opacity-72 scale-105 transform"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#33060c] via-[#590b15]/68 to-[#6e0e1a]/42" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_74%_30%,rgba(230,184,76,0.26),transparent_58%)]" />
-        <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#3b070e] to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#2e0606]/88 via-[#470c0b]/72 to-[#350908]/45" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#350908] via-transparent to-[#2e0606]/55" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_28%,rgba(245,185,53,0.28),transparent_55%)]" />
+        <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#350908] to-transparent" />
       </div>
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
@@ -114,7 +115,7 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenGiving, onOpenAI }) => {
           </div>
 
           {/* Daily Scripture & Encouragement (今日經文靈修) */}
-          <div className="relative rounded-2xl bg-gradient-to-br from-[#3b070e]/94 via-[#560b15]/90 to-[#720f1c]/76 border-2 border-[#e6b84c]/65 backdrop-blur-md p-6 sm:p-7 shadow-2xl space-y-5 max-w-3xl animate-in fade-in duration-300">
+          <div className="relative rounded-2xl bg-gradient-to-br from-[#350908]/94 via-[#4d0d0b]/90 to-[#6e1212]/78 border-2 border-[#f5b935]/70 backdrop-blur-md p-6 sm:p-7 shadow-2xl space-y-5 max-w-3xl animate-in fade-in duration-300">
             {/* Top Bar: Date + Title Badge + Font Scaler + Source Link + Copy/Share Button */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/30 pb-3.5">
               <div className="flex flex-wrap items-center gap-2 text-amber-300 font-bold tracking-wide text-base sm:text-lg">
@@ -321,7 +322,7 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenGiving, onOpenAI }) => {
           <div className="pt-2 flex flex-wrap items-center gap-3.5 sm:gap-5">
             <a
               href="#sermons"
-              className="flex items-center space-x-2.5 bg-gradient-to-r from-[#a41623] to-[#7d101b] hover:from-[#ba1a28] hover:to-[#911320] text-white px-7 py-4 rounded-xl font-bold text-lg sm:text-xl shadow-lg hover:shadow-red-900/45 border-2 border-[#e6b84c]/65 transition-all transform hover:-translate-y-0.5"
+              className="flex items-center space-x-2.5 bg-gradient-to-r from-[#c81e1e] to-[#9b1414] hover:from-[#de2626] hover:to-[#b01818] text-white px-7 py-4 rounded-xl font-bold text-lg sm:text-xl shadow-lg hover:shadow-red-900/50 border-2 border-[#f5b935]/75 transition-all transform hover:-translate-y-0.5"
             >
               <Play className="w-5 h-5 fill-white" />
               <span>{lang === 'zh' ? '聆聽主日講道' : 'Listen to Sermons'}</span>

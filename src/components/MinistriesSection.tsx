@@ -73,7 +73,7 @@ export const MinistriesSection: React.FC<MinistryProps> = ({
   };
 
   return (
-    <section id="ministries" className="py-20 bg-[#f7ece7] text-slate-800 relative overflow-hidden">
+    <section id="ministries" className="py-20 bg-[#fceee0] text-slate-800 relative overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 relative z-10">
         
         {/* Section Header */}
@@ -159,7 +159,7 @@ export const MinistriesSection: React.FC<MinistryProps> = ({
               <div className="pt-6 border-t border-slate-100 mt-6">
                 <button
                   onClick={() => setSelectedMinistry(m)}
-                  className="w-full flex items-center justify-center space-x-1.5 bg-slate-900 hover:bg-[#a41623] text-white py-2.5 rounded-xl text-xs font-semibold transition-all shadow-sm"
+                  className="w-full flex items-center justify-center space-x-1.5 bg-slate-900 hover:bg-[#c81e1e] text-white py-2.5 rounded-xl text-xs font-semibold transition-all shadow-sm"
                 >
                   <span>{lang === 'zh' ? '加入或了解事工' : 'Get Involved'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />

@@ -1,44 +1,44 @@
 @import "tailwindcss";
 
 @theme {
-  /* Ruby Velvet New Year Palette (#2): Rich Ruby, Dark Velvet, Soft Ivory & Champagne Gold */
-  --color-slate-50: #fdf7f4;
-  --color-slate-100: #f7ece7;
-  --color-slate-200: #ebd6ce;
-  --color-slate-300: #d8b8ae;
-  --color-slate-400: #b68980;
-  --color-slate-500: #82504a;
-  --color-slate-600: #63312e;
-  --color-slate-700: #4c171b;
-  --color-slate-800: #3b070e;
-  --color-slate-900: #2f060c;
-  --color-slate-950: #210408;
+  /* Lunar New Year Firecracker Palette: Festive Vermilion, Lacquer Crimson, Warm Xuan Paper & Imperial Gold */
+  --color-slate-50: #fff8f0;
+  --color-slate-100: #fceee0;
+  --color-slate-200: #f2d5be;
+  --color-slate-300: #dfb396;
+  --color-slate-400: #b57d63;
+  --color-slate-500: #874c3b;
+  --color-slate-600: #692f24;
+  --color-slate-700: #591a16;
+  --color-slate-800: #470f0c;
+  --color-slate-900: #350908;
+  --color-slate-950: #240505;
 
-  --color-stone-50: #fefaf7;
-  --color-stone-100: #f5ebe5;
-  --color-stone-200: #e7d2c8;
-  --color-stone-300: #d1b2a5;
-  --color-stone-600: #683633;
-  --color-stone-800: #3b070e;
-  --color-stone-900: #260509;
+  --color-stone-50: #fffaf3;
+  --color-stone-100: #faeede;
+  --color-stone-200: #ebd2ba;
+  --color-stone-300: #d5b092;
+  --color-stone-600: #6d3326;
+  --color-stone-800: #470f0c;
+  --color-stone-900: #2e0706;
 
-  --color-amber-50: #fdf8eb;
-  --color-amber-100: #fbefc9;
-  --color-amber-200: #f6df96;
-  --color-amber-300: #f0ca69;
-  --color-amber-400: #e6b84c;
-  --color-amber-500: #cc9b2f;
-  --color-amber-600: #a41623;
-  --color-amber-700: #86101b;
-  --color-amber-800: #6e0d17;
-  --color-amber-900: #550912;
-  --color-amber-950: #3b070e;
+  --color-amber-50: #fff9e6;
+  --color-amber-100: #ffefc2;
+  --color-amber-200: #ffe08a;
+  --color-amber-300: #ffca47;
+  --color-amber-400: #f5b935;
+  --color-amber-500: #d9921b;
+  --color-amber-600: #c81e1e;
+  --color-amber-700: #a61616;
+  --color-amber-800: #821010;
+  --color-amber-900: #5e0a0a;
+  --color-amber-950: #3d0606;
 }
 
 @layer base {
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    background-color: #fdf7f4;
+    background-color: #fff8f0;
   }
 
   h1, h2, h3, h4, .font-serif-header {
@@ -46,7 +46,7 @@
   }
 }
 
-/* Custom smooth scrolling and Ruby Velvet New Year scrollbar styling */
+/* Custom smooth scrolling and Lunar New Year vermilion & gold scrollbar styling */
 html {
   scroll-behavior: smooth;
 }
@@ -55,33 +55,100 @@ html {
   width: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #f5ebe5;
+  background: #faeede;
 }
 ::-webkit-scrollbar-thumb {
-  background: #a41623;
+  background: #c81e1e;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #e6b84c;
+  background: #f5b935;
 }
 
 @keyframes nyGoldRise {
   0% {
-    transform: translate3d(0, 108vh, 0) scale(0.8);
+    transform: translate3d(0, 106vh, 0) scale(0.75);
     opacity: 0;
   }
-  15% {
-    opacity: 0.78;
+  12% {
+    opacity: 0.9;
   }
   50% {
-    transform: translate3d(var(--ny-drift, 14px), 52vh, 0) scale(1.05);
-    opacity: 0.65;
+    transform: translate3d(var(--ny-drift, 16px), 52vh, 0) scale(1.1);
+    opacity: 0.72;
   }
   85% {
     opacity: 0.55;
   }
   100% {
-    transform: translate3d(calc(var(--ny-drift, 14px) * -0.4), -8vh, 0) scale(0.85);
+    transform: translate3d(calc(var(--ny-drift, 16px) * -0.4), -8vh, 0) scale(0.8);
+    opacity: 0;
+  }
+}
+
+@keyframes nyConfettiFall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.88;
+  }
+  50% {
+    transform: translate3d(var(--ny-drift, 18px), 48vh, 0) rotate(170deg);
+    opacity: 0.76;
+  }
+  90% {
+    opacity: 0.58;
+  }
+  100% {
+    transform: translate3d(calc(var(--ny-drift, 18px) * -0.5), 108vh, 0) rotate(340deg);
+    opacity: 0;
+  }
+}
+
+@keyframes nyLanternSway {
+  0%, 100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(2.5deg);
+  }
+}
+
+@keyframes nyBurstRing {
+  0%, 58% {
+    transform: scale(0.15);
+    opacity: 0;
+  }
+  64% {
+    opacity: 0.95;
+  }
+  82% {
+    transform: scale(1.35);
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+@keyframes nyBurstCore {
+  0%, 58% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  63% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+  74% {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  100% {
+    transform: scale(0.2);
     opacity: 0;
   }
 }
@@ -90,17 +157,58 @@ html {
   position: absolute;
   top: 0;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(255, 244, 204, 0.96) 0%, rgba(225, 177, 69, 0.55) 55%, transparent 100%);
-  box-shadow: 0 0 10px rgba(240, 203, 112, 0.48);
+  background: radial-gradient(circle, rgba(255, 248, 204, 0.98) 0%, rgba(255, 196, 58, 0.75) 50%, rgba(220, 48, 32, 0.25) 85%, transparent 100%);
+  box-shadow: 0 0 10px rgba(255, 198, 66, 0.65);
   will-change: transform, opacity;
   animation-name: nyGoldRise;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
 
+.ny-confetti {
+  position: absolute;
+  top: 0;
+  border-radius: 1px;
+  background: linear-gradient(135deg, #e02424 0%, #c81e1e 65%, #f5b935 100%);
+  box-shadow: 0 0 4px rgba(200, 30, 30, 0.35);
+  will-change: transform, opacity;
+  animation-name: nyConfettiFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.ny-lantern-sway {
+  transform-origin: top center;
+  will-change: transform;
+  animation: nyLanternSway 4.8s ease-in-out infinite;
+}
+
+.ny-lantern-sway-alt {
+  transform-origin: top center;
+  will-change: transform;
+  animation: nyLanternSway 5.4s ease-in-out infinite reverse;
+}
+
+.ny-burst-ring {
+  will-change: transform, opacity;
+  animation: nyBurstRing 4.2s ease-out infinite;
+}
+
+.ny-burst-core {
+  will-change: transform, opacity;
+  animation: nyBurstCore 4.2s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ny-spark {
+  .ny-spark,
+  .ny-confetti,
+  .ny-burst-ring,
+  .ny-burst-core {
     animation: none;
     display: none;
+  }
+  .ny-lantern-sway,
+  .ny-lantern-sway-alt {
+    animation: none;
   }
 }

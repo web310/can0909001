@@ -257,7 +257,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="fixed top-0 left-0 right-0 z-50 transition-all duration-300">
       {/* Top Banner with Quick Contact Info */}
-      <div className="bg-[#2c050a] text-amber-50 text-xs py-1.5 px-4 hidden sm:block border-b border-[#e6b84c]/30">
+      <div className="bg-[#290606] text-amber-50 text-xs py-1.5 px-4 hidden sm:block border-b border-[#f5b935]/40">
         <div className="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-3">
           <div className="flex items-center space-x-6">
             <span className="flex items-center text-amber-300 font-medium">
@@ -391,8 +391,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       <nav 
         className={`transition-all duration-300 ${
           scrolled 
-            ? 'bg-[#fdf7f4]/95 backdrop-blur-md shadow-md py-3 text-slate-800 border-b border-[#a41623]/18' 
-            : 'bg-gradient-to-b from-[#33060c]/95 via-[#3b070e]/78 to-transparent py-4 text-white'
+            ? 'bg-[#fff8f0]/95 backdrop-blur-md shadow-md py-3 text-slate-800 border-b border-[#c81e1e]/20' 
+            : 'bg-gradient-to-b from-[#2e0706]/95 via-[#3d0a09]/80 to-transparent py-4 text-white'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between relative">

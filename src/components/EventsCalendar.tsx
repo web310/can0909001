@@ -11,7 +11,7 @@ import {
 } from '../utils/scheduleHelper';
 import { AdminEventModal } from './AdminEventModal';
 import { EventDetailModal } from './EventDetailModal';
-import newYearParchmentUrl from '../assets/images/new_year_red_ivory_parchment_1798327778541.jpg';
+import newYearParchmentUrl from '../assets/images/lunar_firecracker_paper_bg_1798744889899.jpg';
 import {
   Calendar,
   Clock,
@@ -520,15 +520,15 @@ export const EventsCalendar: React.FC<EventsProps> = ({
   };
 
   return (
-    <section id="events" className="py-20 bg-[#fdf7f4] text-stone-800 relative overflow-hidden">
+    <section id="events" className="py-20 bg-[#fff8f0] text-stone-800 relative overflow-hidden">
       <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
         <img
           src={newYearParchmentUrl}
           alt=""
           aria-hidden="true"
-          className="w-full h-full object-cover opacity-65"
+          className="w-full h-full object-cover opacity-82"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#fdf7f4]/68 via-[#fdf7f4]/58 to-[#fdf7f4]/80" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#fff8f0]/46 via-[#fff8f0]/34 to-[#fff8f0]/58" />
       </div>
       {/* Toast Notification */}
       {toastMessage && (

@@ -15,7 +15,7 @@ import {
 import { CHURCH_INFO } from '../data/churchData';
 import { SermonEditModal } from './SermonEditModal';
 import { SermonGitHubSyncModal } from './SermonGitHubSyncModal';
-import newYearDarkBgUrl from '../assets/images/new_year_red_festive_dark_bg_1798327777152.jpg';
+import newYearDarkBgUrl from '../assets/images/lunar_firecracker_dark_bg_1798744889252.jpg';
 import {
   Play,
   Video,
@@ -420,15 +420,15 @@ export const SermonArchive: React.FC<SermonProps> = ({ lang, adminEmail, onOpenG
   };
 
   return (
-    <section id="sermons" className="py-20 bg-[#3b070e] text-white relative overflow-hidden">
+    <section id="sermons" className="py-20 bg-[#350908] text-white relative overflow-hidden">
       <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
         <img
           src={newYearDarkBgUrl}
           alt=""
           aria-hidden="true"
-          className="w-full h-full object-cover opacity-50"
+          className="w-full h-full object-cover opacity-68"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#33060c]/84 via-[#5e0c16]/62 to-[#33060c]/92" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#2e0706]/82 via-[#520d0c]/55 to-[#2e0706]/88" />
       </div>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 relative z-10">
         
