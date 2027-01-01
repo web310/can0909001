@@ -262,7 +262,7 @@ export const MinistriesSection: React.FC<MinistryProps> = ({
                       rows={3}
                       value={applicantNotes}
                       onChange={(e) => setApplicantNotes(e.target.value)}
-                      placeholder={lang === 'zh' ? '例如：想了解歌隊練習時間、想加入週五線上禱告會等...' : 'Let us know your interest or questions...'}
+                      placeholder={lang === 'zh' ? '例如：想了解歌隊練習時間、想加入週四線上禱告會等...' : 'Let us know your interest or questions...'}
                       className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:border-amber-600 text-slate-900"
                     />
                   </div>

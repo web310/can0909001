@@ -83,8 +83,8 @@ export const Footer: React.FC<FooterProps> = ({ lang, onOpenGiving, onOpenAI }) 
               <li className="flex items-start space-x-2">
                 <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="text-white block">{lang === 'zh' ? '週五線上禱告會:' : 'Friday Zoom Prayer:'}</strong>
-                  <span className="text-slate-400">{lang === 'zh' ? '每週五晚上 8:00 (Zoom)' : 'Fridays at 8:00 PM (Zoom)'}</span>
+                  <strong className="text-white block">{lang === 'zh' ? '週四線上禱告會:' : 'Thursday Zoom Prayer:'}</strong>
+                  <span className="text-slate-400">{lang === 'zh' ? '每週四晚上 8:00 (Zoom)' : 'Thursdays at 8:00 PM (Zoom)'}</span>
                 </div>
               </li>
             </ul>
