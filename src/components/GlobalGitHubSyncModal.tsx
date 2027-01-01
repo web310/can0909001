@@ -29,7 +29,7 @@ import { loadAndSyncSermons, sanitizeAndLimitSermons } from '../utils/sermonStor
 import { INITIAL_DEFAULT_EVENTS } from '../data/eventsData';
 import { INITIAL_GALLERY_PHOTOS, GALLERY_CATEGORIES, INITIAL_GOOGLE_ALBUMS } from '../data/galleryData';
 import { INITIAL_BULLETIN_DATA, BulletinData } from '../data/bulletinData';
-import { INITIAL_PRAYERS } from '../data/prayersData';
+import { INITIAL_PRAYERS, PRAYERS_DATA_VERSION } from '../data/prayersData';
 import { deduplicatePrayers } from '../utils/prayerHelper';
 
 const sanitizeGitHubToken = (raw: string): string => {
@@ -306,8 +306,9 @@ export const GlobalGitHubSyncModal: React.FC<GlobalGitHubSyncModalProps> = ({
 
       // 6. Prayers
       try {
+        const savedVersion = localStorage.getItem('canaan_prayers_data_version');
         const savedPrayers = localStorage.getItem('canaan_prayers_data');
-        if (savedPrayers) {
+        if (savedVersion === PRAYERS_DATA_VERSION && savedPrayers) {
           const parsed = JSON.parse(savedPrayers);
           if (Array.isArray(parsed) && parsed.length > 0) {
             setAllPrayers(deduplicatePrayers(parsed));
@@ -315,7 +316,10 @@ export const GlobalGitHubSyncModal: React.FC<GlobalGitHubSyncModalProps> = ({
             setAllPrayers(deduplicatePrayers(INITIAL_PRAYERS));
           }
         } else {
-          setAllPrayers(deduplicatePrayers(INITIAL_PRAYERS));
+          const fresh = deduplicatePrayers(INITIAL_PRAYERS);
+          setAllPrayers(fresh);
+          localStorage.setItem('canaan_prayers_data', JSON.stringify(fresh));
+          localStorage.setItem('canaan_prayers_data_version', PRAYERS_DATA_VERSION);
         }
       } catch {
         setAllPrayers(deduplicatePrayers(INITIAL_PRAYERS));
@@ -1229,6 +1233,7 @@ export const INITIAL_PRAYERS: PrayerRequest[] = ${JSON.stringify(allPrayers, nul
           const deduped = deduplicatePrayers(data.prayers);
           setAllPrayers(deduped);
           localStorage.setItem('canaan_prayers_data', JSON.stringify(deduped));
+          localStorage.setItem('canaan_prayers_data_version', PRAYERS_DATA_VERSION);
           window.dispatchEvent(new CustomEvent('canaan_prayers_updated', { detail: deduped }));
         }
 

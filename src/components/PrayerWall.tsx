@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Language, PrayerRequest, PendingPrayerSubmission } from '../types';
 import { INITIAL_PRAYERS, CHURCH_INFO } from '../data/churchData';
+import { PRAYERS_DATA_VERSION } from '../data/prayersData';
 import { deduplicatePrayers, getPrayerTopicKey } from '../utils/prayerHelper';
 import { 
   Heart, Plus, ShieldCheck, Lock, Check, Send, 
@@ -52,8 +53,17 @@ export const PrayerWall: React.FC<PrayerProps> = ({
   const isAdmin = Boolean(adminEmail);
 
   const [prayers, setPrayers] = useState<PrayerRequest[]>(() => {
-    const deletedSet = getDeletedPrayerKeys();
     try {
+      const savedVersion = localStorage.getItem('canaan_prayers_data_version');
+      if (savedVersion !== PRAYERS_DATA_VERSION) {
+        localStorage.removeItem('canaan_prayers_data');
+        localStorage.removeItem('canaan_deleted_prayer_ids');
+        localStorage.setItem('canaan_prayers_data_version', PRAYERS_DATA_VERSION);
+        const fresh = deduplicatePrayers(INITIAL_PRAYERS);
+        localStorage.setItem('canaan_prayers_data', JSON.stringify(fresh));
+        return fresh;
+      }
+      const deletedSet = getDeletedPrayerKeys();
       const saved = localStorage.getItem('canaan_prayers_data');
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -65,6 +75,7 @@ export const PrayerWall: React.FC<PrayerProps> = ({
     } catch {
       // fallback
     }
+    const deletedSet = getDeletedPrayerKeys();
     return deduplicatePrayers(INITIAL_PRAYERS.filter(p => !isPrayerDeleted(p, deletedSet)));
   });
 
@@ -103,16 +114,18 @@ export const PrayerWall: React.FC<PrayerProps> = ({
 
   // Fetch latest prayers from backend on mount
   useEffect(() => {
-    fetch('/api/prayers')
+    fetch(`/api/prayers?t=${Date.now()}`, { cache: 'no-store' })
       .then(res => res.json())
       .then(result => {
-        if (result.success && Array.isArray(result.data) && result.data.length > 0) {
+        if (result.success && Array.isArray(result.data)) {
           const deletedSet = getDeletedPrayerKeys();
           const validPrayers = result.data.filter((p: PrayerRequest) => !isPrayerDeleted(p, deletedSet));
-          if (validPrayers.length > 0) {
-            setPrayers(deduplicatePrayers(validPrayers));
+          const deduped = deduplicatePrayers(validPrayers);
+          if (deduped.length > 0 || result.data.length === 0) {
+            setPrayers(deduped);
             try {
-              localStorage.setItem('canaan_prayers_data', JSON.stringify(deduplicatePrayers(validPrayers)));
+              localStorage.setItem('canaan_prayers_data', JSON.stringify(deduped));
+              localStorage.setItem('canaan_prayers_data_version', PRAYERS_DATA_VERSION);
             } catch {}
           }
         }
@@ -271,6 +284,7 @@ export const PrayerWall: React.FC<PrayerProps> = ({
     setPrayers(cleanList);
     try {
       localStorage.setItem('canaan_prayers_data', JSON.stringify(cleanList));
+      localStorage.setItem('canaan_prayers_data_version', PRAYERS_DATA_VERSION);
     } catch {}
     fetch('/api/prayers', {
       method: 'POST',
